@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="fusion-vm-edge" x1="8" y1="7" x2="26" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4DAFC5"/><stop offset="1" stop-color="#466BDC"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#fusion-vm-edge)" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.3">
+    <path d="M7.5 12.1 18 6.5l10.5 5.6v11.8L18 29.5 7.5 23.9Z"/>
+    <path d="m13.3 14.7 3.5 3.4-3.5 3.4m6.5 0H23"/>
+  </g>
+</svg>

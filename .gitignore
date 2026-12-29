@@ -1,0 +1,19 @@
+# Keep this package's tests even inside a checkout that excludes test/.
+!test/
+!test/*.js
+!test/*.py
+dist/
+__pycache__/
+*.py[cod]
+node_modules/
+.env
+.env.*
+.ssh/
+*.key
+*.pem
+id_ed25519
+id_rsa
+dshm_fusion_ed25519
+known_hosts
+*.log
+.DS_Store

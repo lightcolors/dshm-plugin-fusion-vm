@@ -1,0 +1,4 @@
+- insert:
+    - id: lightcolors-dshm-plugin-fusion-vm
+      name: '@lightcolors/dshm-plugin-fusion-vm'
+      config: {}
