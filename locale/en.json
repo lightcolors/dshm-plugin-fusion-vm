@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Fusion Linux VM",
-    "description": "When Linux is needed in a full-access main session, the agent can ask you to connect. You can also use the terminal icon below the composer. Access starts read-only. Allow commands, writes and background services for this session. View logs, stop or restart services in the panel. No terminal or Bash switch required. Type /fusion for commands."
+    "description": "Use a Linux VM in full-access primary sessions. Connect and grant access manually by default, or enable on-demand access to one paired profile on the plugin details page. Execution access allows commands, writes, terminals and background services. Manage connections from the terminal icon below the composer without switching Bash. Type /fusion for commands."
   }
 }

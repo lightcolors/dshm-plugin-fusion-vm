@@ -12,9 +12,9 @@ BASE = Path(__file__).resolve().parent
 MANIFEST = json.loads((BASE / 'package.json').read_bytes())
 # This allow-list intentionally excludes tests, build output and local files.
 FILES = [
-    'package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'README.md', 'LICENSE',
+    'package.json', 'cordis.patch.yml', 'index.js', 'client.js', 'icon.svg', 'README.md', 'CHANGELOG.md', 'LICENSE',
     'src/bridge.js', 'src/ssh.js', 'src/terminal.js', 'src/files.py',
-    'src/controller.js', 'src/pairing.js', 'src/panel.js', 'src/profiles.js', 'src/routing.js',
+    'src/controller.js', 'src/automation.js', 'src/pairing.js', 'src/panel.js', 'src/profiles.js', 'src/routing.js',
     'src/requests.js', 'src/integration.js', 'src/services.js', 'src/supervisor.py',
     'locale/zh.json', 'locale/en.json',
 ]

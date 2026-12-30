@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
       offline: '管理服务未连接，请确认 DSHM 已重启，然后重试。', failed: '操作失败，请检查连接后重试。',
       waitRead: '助手正在等待你连接虚拟机', waitExecute: '助手正在等待你授权执行', reason: '请求原因：',
       requestRead: '请为本会话选择并连接虚拟机。只读即可，无需授权执行。',
-      requestExecute: '请为本会话连接虚拟机，再单独确认执行授权。不会自动重放原命令。',
+      requestExecute: '连接后请核对账号和权限。点击「授权助手使用虚拟机」即生效，不会自动重放原命令。',
       waitUntil: '等待至', decline: '拒绝请求', declineClose: '关闭并拒绝本次请求', declineHelp: '关闭即拒绝本次请求，不撤销已有权限。',
       declineFailed: '未能确认拒绝。请重试，或仅关闭面板并等待请求超时。', closeOnly: '仅关闭面板',
       readReady: '已满足只读请求，无需再授权。', executeReady: '已授权，助手可以核对目标后继续。',
@@ -30,8 +30,9 @@ window.__ModuleLoader__.load({
       paths: 'Linux 工作目录（可选）', pathsHint: '留空使用 Linux 用户主目录', current: '本机工作区',
       mappingHelp: '只转换工作目录，不复制或同步文件。请确保 Linux 目录已存在。', otherPath: '此档案原来用于其他工作区。要在这里使用，请确认下面的新映射。',
       useHere: '改用当前工作区', remember: '保存到当前 DSHM 配置', save: '仅保存', update: '更新档案', delete: '删除',
-      deleteAsk: '只删除这份连接档案，不会删除密钥、主机信任或虚拟机中的授权。', connect: '连接', connectSave: '保存并连接',
-      readScope: '连接后默认只读', readWarning: '助手可读取该账号能访问的文本，结果会进入对话。执行命令和写入文件需另行授权。',
+      deleteAsk: '删除档案会撤销关联的自动授权并断开相关自动连接。密钥、主机信任和虚拟机中的公钥授权会保留。', connect: '连接', connectSave: '保存并连接',
+      editAccess: '保存更改会撤销此档案的自动授权，并断开相关自动连接。',
+      readScope: '连接后默认只读', readWarning: '助手可读取该账号能访问的文本，结果会进入对话。未开启自动授权时，执行命令和写入文件需另行授权。',
       pairing: '首次连接', create: '生成专用密钥', noKey: '未找到专用密钥。将在 DSHM 私有目录创建无口令的 Ed25519 密钥，不会覆盖已有文件。',
       missingKey: '未找到所选密钥。请返回检查文件名，或改用默认专用密钥。', clientKey: '本机公钥指纹', hostKey: '虚拟机主机指纹 · Ed25519',
       trustTitle: '核对虚拟机身份', trustHelp: '在融合开发引擎的 Linux 控制台执行这条只读命令，比较输出中的 SHA256 指纹。不一致请返回。',
@@ -46,11 +47,9 @@ window.__ModuleLoader__.load({
       authDone: '授权终端已退出，请点「重新检测」验证公钥登录。', authFailed: '授权未完成。请核对账号和密码，或改用虚拟机控制台。',
       terminalFailed: '上次终端异常退出，请检查 Linux 目录和 SSH 连接。', terminalUnknown: '无法确认终端状态，请在侧栏检查后刷新。',
       access: '本会话的助手权限', readonly: '只读', enabled: '已授权', enable: '授权助手使用虚拟机', restrict: '恢复只读',
-      grantHelp: '授权后，助手可按任务选择工作目录，在虚拟机中执行命令、写入文件。',
+      grantHelp: '仅限本会话。助手可用上方账号执行任意 Linux 命令、写入文件、使用独立终端和管理后台服务，范围不限于工作目录。工具结果会进入对话，包括助手读取的服务日志。',
       grantedHelp: '直接告诉助手要做什么即可。助手可自行选择目录、执行命令和写入文件，无需你打开终端。',
-      grantConfirm: '确认授权', chat: '回到对话', advanced: '高级设置',
-      enableAsk: '仅限本会话。助手可用上方账号执行任意 Linux 命令、写入文件、使用独立终端和管理后台服务，范围不限于工作目录。工具结果会进入对话，包括助手读取的服务日志。',
-      resumeAsk: '本会话之前已选用 Linux Bash。授权后，暂停的 Linux Bash 也将恢复。',
+      chat: '回到对话', advanced: '高级设置',
       restrictAsk: '助手仍可读取文本，但不能再通过插件执行命令或写文件。此会话的 SSH 终端将关闭，Bash 将切回本机。将尽力停止托管服务，远端进程仍可能继续运行。',
       services: '后台服务', serviceLogs: '查看日志', refreshLogs: '刷新日志', hideLogs: '收起日志', noLogs: '暂无日志。', truncated: '仅显示最近一段日志。',
       serviceStarting: '启动中', serviceRunning: '运行中', serviceStopping: '停止中', serviceStopped: '已停止', serviceExited: '已退出', serviceFailed: '失败', serviceUnknown: '状态未知',
@@ -64,18 +63,27 @@ window.__ModuleLoader__.load({
       routeAsk: '后续 Bash 命令将通过 SSH 在下方 Linux 目录执行。现有任务不会迁移。连接失败会报错，不会自动改在本机运行。',
       noMap: '映射不可用。请断开后检查本机工作区和 Linux 目录。', needEnable: '如需切换，请先授权助手使用虚拟机。',
       checkFirst: '尚未验证连接，请先点「重新检测」。',
-      resume: 'Linux Bash 已暂停。重新授权即可恢复，也可以切回本机。',
+      resume: '本会话之前已选用 Linux Bash。重新授权会恢复暂停的 Linux Bash，也可以先切回本机。',
       paused: 'Linux Bash 已暂停，不会回落到本机。请重新检测并授权，或主动切回本机。',
       unbound: '虚拟机连接已解除，Linux Bash 已暂停。请先切回本机，再重新连接并授权。',
       disconnect: '断开连接', revokeAsk: '将关闭此会话的 SSH 终端并恢复本机 Bash。将尽力停止托管服务，远端进程仍可能继续运行。', confirm: '确认',
       active: '本会话有操作正在进行，请稍后刷新。', onlyOwner: '请在完全访问的主会话中管理连接。',
+      autoTitle: '按需自动连接并授权', autoOn: '已开启', autoOff: '已关闭',
+      autoScope: '仅限当前 DSH 配置下的完全访问主会话。需要虚拟机时自动连接指定档案，只读请求保持只读，不切换默认 Bash。',
+      autoProfile: '可信连接档案', autoChoose: '选择已配对的虚拟机', autoAccount: '登录账号与地址', autoAll: '所有工作区（未设置映射）',
+      autoEmpty: '还没有连接档案。请在会话输入框下方打开虚拟机面板，保存档案并完成配对，再回来刷新。',
+      autoAccess: '请求执行权限时不再询问。助手可用该账号执行任意 Linux 命令、写入文件、使用独立终端和管理后台服务，不限于工作目录。工具结果和读取的服务日志会进入对话。',
+      autoWorkspace: '适用工作区', autoPaused: '已暂停，关闭未保存。请在重启前重试关闭。',
+      autoRevoke: '更换档案前请先关闭。关闭或修改、删除所选档案，会撤销本配置下所有自动授权，断开相关连接、关闭终端并尝试停止托管服务。远端进程可能继续运行。',
+      autoUnknown: '未收到保存结果。请核对当前状态，不要重复提交。',
+      autoEnable: '验证并开启', autoDisable: '关闭自动授权', autoCheck: '正在验证 SSH 连接…',
     }
     const en = {
       title: 'Linux VM', session: 'This session', close: 'Close', refresh: 'Refresh status', loading: 'Loading connection…',
       offline: 'Management service unavailable. Restart DSHM and try again.', failed: 'Operation failed. Check the connection and retry.',
       waitRead: 'The agent is waiting for a VM connection', waitExecute: 'The agent is waiting for command access', reason: 'Reason: ',
       requestRead: 'Choose and connect a VM for this session. Read-only access is enough.',
-      requestExecute: 'Connect a VM for this session, then approve command access separately. The original command will not replay automatically.',
+      requestExecute: 'After connecting, review the account and permissions. Clicking “Allow the agent to use this VM” grants access immediately. The original command will not replay automatically.',
       waitUntil: 'Waiting until', decline: 'Decline request', declineClose: 'Close and decline this request', declineHelp: 'Closing declines this request but keeps existing permissions.',
       declineFailed: 'Could not confirm the decline. Retry, or close the panel and let the request expire.', closeOnly: 'Close panel only',
       readReady: 'Read-only access is ready. No further approval is needed.', executeReady: 'Access granted. The agent can check the target and continue.',
@@ -93,8 +101,9 @@ window.__ModuleLoader__.load({
       paths: 'Linux working directory (optional)', pathsHint: 'Defaults to the Linux home directory', current: 'Local workspace',
       mappingHelp: 'Only paths are translated. Files are not copied or synced. The Linux directory must already exist.', otherPath: 'This profile belongs to another workspace. Confirm the new mapping to use it here.',
       useHere: 'Use this workspace', remember: 'Save in this DSHM profile', save: 'Save only', update: 'Update profile', delete: 'Delete',
-      deleteAsk: 'Delete this connection profile only. Keys, host trust and access on the VM will remain.', connect: 'Connect', connectSave: 'Save and connect',
-      readScope: 'Read-only by default', readWarning: 'The agent can read text accessible to this account. Results enter the chat. Running commands and writing files require separate approval.',
+      deleteAsk: 'Deleting this profile revokes its automatic access and disconnects affected sessions. Keys, host trust and public key access on the VM will remain.', connect: 'Connect', connectSave: 'Save and connect',
+      editAccess: 'Saving changes revokes automatic access for this profile and disconnects affected sessions.',
+      readScope: 'Read-only by default', readWarning: 'The agent can read text accessible to this account. Results enter the chat. Commands and writes require separate approval unless automatic access is enabled.',
       pairing: 'First connection', create: 'Generate dedicated key', noKey: 'Create an unencrypted Ed25519 key in DSHM private storage. Existing keys are never replaced.',
       missingKey: 'Key not found. Check the filename or use the default key.', clientKey: 'Local public key fingerprint', hostKey: 'VM host fingerprint · Ed25519',
       trustTitle: 'Verify the VM identity', trustHelp: 'Run this read-only command in the Fusion Linux console. Compare the SHA256 value. Go back if it differs.',
@@ -109,11 +118,9 @@ window.__ModuleLoader__.load({
       authDone: 'Authorization terminal exited. Check again to verify public-key login.', authFailed: 'Authorization did not finish. Check the account and password or use the VM console.',
       terminalFailed: 'The last terminal exited with an error. Check the Linux folder and SSH connection.', terminalUnknown: 'Terminal status unavailable. Check the sidebar and refresh.',
       access: 'Agent access in this session', readonly: 'Read only', enabled: 'Authorized', enable: 'Allow the agent to use this VM', restrict: 'Return to read only',
-      grantHelp: 'Let the agent choose a working folder, run commands and write files in this VM as needed.',
+      grantHelp: 'In this session only, the agent can run arbitrary Linux commands, write files, use a separate terminal and manage background services as the account above. Access is not limited to the working folder. Tool results, including service logs the agent reads, enter the chat.',
       grantedHelp: 'Just describe the task in chat. The agent can choose folders, run commands and write files without you opening a terminal.',
-      grantConfirm: 'Allow access', chat: 'Back to chat', advanced: 'Advanced settings',
-      enableAsk: 'In this session only, the agent can run arbitrary Linux commands, write files, use a separate terminal and manage background services as the account above. Access is not limited to the working folder. Tool results, including service logs the agent reads, enter the chat.',
-      resumeAsk: 'You previously selected Linux Bash for this session. Allowing access also resumes Linux Bash.',
+      chat: 'Back to chat', advanced: 'Advanced settings',
       restrictAsk: 'The agent can still read text, but can no longer run commands or write files through this plugin. SSH terminals will close and Bash will return to this device. We will try to stop managed services, but remote processes may keep running.',
       services: 'Background services', serviceLogs: 'View logs', refreshLogs: 'Refresh logs', hideLogs: 'Hide logs', noLogs: 'No log output yet.', truncated: 'Only the latest log output is shown.',
       serviceStarting: 'Starting', serviceRunning: 'Running', serviceStopping: 'Stopping', serviceStopped: 'Stopped', serviceExited: 'Exited', serviceFailed: 'Failed', serviceUnknown: 'Unknown',
@@ -127,11 +134,20 @@ window.__ModuleLoader__.load({
       routeAsk: 'Future Bash calls will use SSH in the Linux folder below. Existing jobs will not move. A connection error will not rerun a command locally.',
       noMap: 'Mapping unavailable. Disconnect and check both workspace paths.', needEnable: 'To switch, first allow the agent to use this VM.',
       checkFirst: 'Connection not verified. Choose Check again first.',
-      resume: 'Linux Bash is paused. Allow access to resume, or switch back to this device.',
+      resume: 'You previously selected Linux Bash for this session. Granting access resumes Linux Bash unless you switch back to this device first.',
       paused: 'Linux Bash is paused. No local fallback. Check and authorize again or explicitly switch back.',
       unbound: 'The VM is disconnected and Linux Bash is paused. Switch back to this device, then reconnect and authorize the agent.',
       disconnect: 'Disconnect', revokeAsk: 'Close SSH terminals for this session and restore local Bash. We will try to stop managed services, but remote processes may keep running.', confirm: 'Confirm',
       active: 'A session operation is in progress. Refresh in a moment.', onlyOwner: 'Manage connections from a full-access primary session.',
+      autoTitle: 'Connect and grant access on demand', autoOn: 'On', autoOff: 'Off',
+      autoScope: 'Only full-access primary sessions in this DSH profile can connect automatically to this VM. Read requests stay read-only. The default Bash environment stays unchanged.',
+      autoProfile: 'Trusted connection profile', autoChoose: 'Choose a paired VM', autoAccount: 'Account and address', autoAll: 'All workspaces (no mapping)',
+      autoEmpty: 'No saved connections. Open the VM panel below the composer, save a profile and finish pairing, then refresh here.',
+      autoAccess: 'Execution requests will not prompt you. The agent can run arbitrary Linux commands, write files, use a separate terminal and manage background services as this account, beyond the working folder. Tool results and any service logs it reads enter the chat.',
+      autoWorkspace: 'Applies to', autoPaused: 'Paused. Could not save. Try turning it off again before restarting.',
+      autoRevoke: 'Turn this off before switching profiles. Turning it off, editing or deleting the selected profile revokes all automatic access in this DSH profile, closes affected connections and terminals, and attempts to stop managed services. Remote processes may keep running.',
+      autoUnknown: 'No confirmation received. Check the current status before trying again.',
+      autoEnable: 'Verify and enable', autoDisable: 'Turn off automatic access', autoCheck: 'Verifying SSH connection…',
     }
     const styles = `
 .fvm-dialog{font:inherit;color:var(--dsw-alias-label-primary);--fv-ink:var(--dsw-alias-label-primary);--fv-muted:var(--dsw-alias-label-secondary);--fv-paper:var(--dsw-alias-bg-layer-1);--fv-soft:color-mix(in srgb,var(--fv-ink) 4%,var(--fv-paper));--fv-edge:var(--dsw-alias-border-l2)}
@@ -207,8 +223,17 @@ window.__ModuleLoader__.load({
 .fvm-dialog .fv-access .fv-pill{background:var(--fv-paper);font-weight:600}
 .fvm-dialog .fv-access .fv-pill[data-enabled=true] svg{color:var(--dsw-alias-state-success-primary)}
 .fvm-dialog .fv-access p{line-height:1.6}
+.fvm-dialog .fv-access .fv-grant-help{color:var(--fv-ink);font-weight:500}
 .fvm-dialog .fv-access .fv-actions .fv-primary{flex-basis:174px}
 .fvm-dialog .fv-access .fv-actions button{flex-grow:1}
+@supports (color:light-dark(currentColor,currentColor)){
+  .fvm-dialog .fv-grant{--fv-grant-shade:light-dark(var(--fv-ink),var(--dsw-alias-bg-base));--fv-grant-text:light-dark(var(--dsw-alias-bg-base),var(--fv-ink))}
+}
+.fvm-dialog .fv-access .fv-actions .fv-grant,.fvm-dialog .fv-access .fv-actions .fv-grant:hover:not(:disabled){
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 78%,var(--fv-grant-shade,var(--fv-ink)));
+  color:var(--fv-grant-text,var(--dsw-alias-bg-base))
+}
+.fvm-dialog .fv-access .fv-actions .fv-grant:hover:not(:disabled){filter:brightness(.92)}
 .fvm-dialog .fv-recovery{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fvm-dialog .fv-recovery p{flex:1 1 220px}
 .fvm-dialog .fv-advanced{border-radius:10px;background:var(--fv-soft)}
@@ -378,6 +403,7 @@ window.__ModuleLoader__.load({
         moved && section(note(t('otherPath'), 'fv-warn'), code(`${status.workspace} → ${draft.remoteRoot}`),
           button(t('useHere'), () => update({ ...draft, localRoot: status.workspace }), 'fv-key', busy)),
         dirty && !status.profileError && toggle(t('remember'), draft.remember, remember => update({ ...draft, remember }), busy),
+        old && dirty && note(t('editAccess')),
         privacy(t),
         h('div', { className: 'fv-actions' },
           profiles.length > 0 && button(t('dismiss'), cancel, 'fv-link', busy),
@@ -520,37 +546,42 @@ window.__ModuleLoader__.load({
     function Connected({ t, status: s, act, busy, dismiss }) {
       const [ask, setAsk] = useState('')
       const [advanced, setAdvanced] = useState(false)
+      const grantHelpId = React.useId()
       const probe = s.lastProbe
       const { linux, enabled, ready, warning, paused, canEnable, canRoute } = accessState(s)
       const paths = s.mapping ? h('div', { className: 'fv-paths' },
         note(t('current')), code(s.mapping.localRoot), note(t('remoteFolder')), code(s.mapping.remoteRoot),
         note(t('mappingHelp')), note(t('scope'))) : null
-      const labels = { enable: 'enable', linux: 'route', off: 'disconnect', readonly: 'restrict' }
-      const help = { enable: 'enableAsk', linux: 'routeAsk', off: 'revokeAsk', readonly: 'restrictAsk' }
+      const labels = { linux: 'route', off: 'disconnect', readonly: 'restrict' }
+      const help = { linux: 'routeAsk', off: 'revokeAsk', readonly: 'restrictAsk' }
       if (ask) {
-        const blocked = (ask === 'enable' && !canEnable) || (ask === 'linux' && !canRoute)
-        const resume = ask === 'enable' && linux
+        const blocked = ask === 'linux' && !canRoute
         return stack(strong(s.target), h(Confirm, { t, label: t(labels[ask]), help: t(help[ask]), busy, blocked,
-          submitLabel: ask === 'enable' ? t('grantConfirm') : undefined,
           cancel: () => setAsk(''), submit: () => { if (!blocked && !busy) void act(ask) }, danger: ask === 'off' },
           blocked && warning && note(t(warning), 'fv-warn'),
-          resume && note(t('resumeAsk'), 'fv-warn'), ask === 'linux' || resume ? paths : null))
+          ask === 'linux' ? paths : null))
       }
+      const resuming = warning === 'resume'
+      const resumeId = `${grantHelpId}-resume`
+      const grantDescription = resuming ? `${grantHelpId} ${resumeId}` : grantHelpId
       const restore = linux && button(t('restore'), () => act('local'), '', busy)
       return stack(
         h('div', { className: 'fv-target' }, h('div', null, strong(s.target),
           probe && h('small', { title: t('recent') }, `${probe.os} · ${probe.arch} · ${t('last')} ${new Date(probe.checkedAt).toLocaleString()}`)),
           button(t('retry'), () => act('check'), 'fv-link', busy || s.busy)),
-        warning && h('div', { className: 'fv-recovery' }, note(t(warning), 'fv-warn'), paused && restore),
+        warning && h('div', { className: 'fv-recovery' },
+          h('p', { className: 'fv-warn', id: resuming ? resumeId : undefined }, t(warning)), paused && restore),
         probe && !probe.python3 && note(t('noPython'), 'fv-warn'),
         h('section', { className: 'fv-access', 'aria-label': t('access') },
           row(h('h3', null, withIcon('shield', t('access'))),
             h('span', { role: 'status', className: 'fv-pill', 'data-enabled': enabled },
               enabled && icon('check', 15), t(enabled ? 'enabled' : 'readonly'))),
-          ready && note(t(enabled ? 'grantedHelp' : 'grantHelp')),
+          resuming && paths,
+          ready && (enabled ? note(t('grantedHelp')) : h('p', { id: grantHelpId, className: 'fv-grant-help' }, t('grantHelp'))),
           h('div', { className: 'fv-actions' },
             enabled ? button(t('restrict'), () => setAsk('readonly'), '', busy)
-              : button(primary(t('enable')), () => setAsk('enable'), 'fv-primary', busy || !canEnable),
+              : button(t('enable'), () => { if (canEnable && !busy) void act('enable') }, 'fv-primary fv-grant', busy || !canEnable,
+                { 'aria-describedby': ready ? grantDescription : undefined }),
             enabled && ready && button(primary(t('chat')), dismiss, 'fv-primary', busy))),
         serviceAccess(s) && !!s.services?.length && h(Services, { t, status: s, act, busy }),
         h('details', { className: 'fv-advanced', open: advanced, onToggle: e => setAdvanced(e.currentTarget.open) },
@@ -558,7 +589,7 @@ window.__ModuleLoader__.load({
             linux && h('span', { className: 'fv-pill' }, t('linuxBash')), icon('down', 16)),
           section(row(strong(t('backend')), h('span', { className: 'fv-pill' }, t(linux ? 'linux' : 'local'))),
             !warning && note(t(linux ? 'linuxHelp' : 'localHelp')),
-            paths, ready && !s.mapping && note(t('noMap'), 'fv-warn'),
+            !resuming && paths, ready && !s.mapping && note(t('noMap'), 'fv-warn'),
             !warning && !!s.mapping && !enabled && !linux && note(t('needEnable')),
             linux ? !paused && restore : button(t('route'), () => setAsk('linux'), '', busy || !canRoute))),
         row(s.native.open ? controls(strong(t(s.native.state === 'unknown' ? 'terminalUnknown' : 'terminalOpen')),
@@ -887,12 +918,115 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const automationStyles = `
+.fvm-policy{display:grid;gap:12px;padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.fvm-policy *{box-sizing:border-box;min-width:0}
+.fvm-policy .fv-row,.fvm-policy h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fvm-policy h3{margin:0;font-size:15px;font-weight:600}
+.fvm-policy [role=status]{font-size:13px;color:var(--dsw-alias-label-secondary)}
+.fvm-policy [data-on=true]{color:var(--dsw-alias-state-success-primary)}
+.fvm-policy p,.fvm-policy dl,.fvm-policy dd{margin:0}
+.fvm-policy p,.fvm-policy dt{color:var(--dsw-alias-label-secondary);font-size:13px}
+.fvm-policy .fv-access-note{color:var(--dsw-alias-label-primary)}
+.fvm-policy [role=alert]{color:var(--dsw-alias-state-error-primary)}
+.fvm-policy label{display:grid;gap:6px;font-weight:500}
+.fvm-policy dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:5px 12px;padding:12px;border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.fvm-policy dd{font-size:13px;user-select:text;white-space:pre-wrap}
+.fvm-policy button,.fvm-policy select{font:inherit;font-size:13px;color:inherit;min-height:34px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);cursor:pointer}
+.fvm-policy select{width:100%;text-overflow:ellipsis}
+.fvm-policy button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
+.fvm-policy button.fv-activate{font-weight:600;border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.fvm-policy :is(button,select):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.fvm-policy :disabled{opacity:.55;cursor:not-allowed}
+`
+    function createAutomation(ctx) {
+      const connection = ctx.get('connection'), locale = ctx.locale, t = locale.bind(namespace)
+      const onLocale = fn => locale.subscribe(fn), language = () => locale.getSnapshot()
+      const onConnection = fn => connection.state.subscribe(fn), transport = () => connection.state.getSnapshot()
+
+      // Only the owner-facing package page can write the policy. Never submit
+      // the first profile implicitly or retry a write after losing its reply.
+      function Policy() {
+        const [saved, setSaved] = useState(null), [choice, choose] = useState('')
+        const [activity, setActivity] = useState('loading'), [error, setError] = useState('')
+        const flight = useRef(null), info = React.useId()
+        const active = !!saved?.selected, busy = !!activity
+        const profile = saved?.profiles.find(item => item.id === (saved.selected || choice))
+        async function sync(change) {
+          if (flight.current || (change !== undefined && !saved)) return
+          const controller = new AbortController()
+          flight.current = controller
+          setActivity(change === undefined ? 'loading' : change ? 'autoCheck' : 'working')
+          setError('')
+          async function readOrWrite(payload) {
+            let result
+            try {
+              const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)])
+              result = await connection.rpc.call(channel, 'automation', payload, signal)
+              signal.throwIfAborted()
+            } catch {
+              if (!controller.signal.aborted) setError(previous => previous || t(payload.revision === undefined ? 'failed' : 'autoUnknown'))
+              return false
+            }
+            if (!result?.ok || !Array.isArray(result.value?.profiles) || typeof result.value.revision !== 'string' || typeof result.value.selected !== 'string') {
+              setError(previous => previous || result?.error?.message || t(payload.revision === undefined ? 'failed' : 'autoUnknown'))
+              return false
+            }
+            setSaved(result.value)
+            choose('')
+            return true
+          }
+          try {
+            if (change !== undefined && await readOrWrite({ revision: saved.revision, profile: change })) return
+            if (controller.signal.aborted) return
+            setActivity('loading')
+            if (!await readOrWrite({}) && !controller.signal.aborted) setSaved(null)
+          } finally {
+            if (flight.current === controller) { flight.current = null; setActivity('') }
+          }
+        }
+        useEffect(() => {
+          void sync()
+          return () => { flight.current?.abort(); flight.current = null }
+        }, [])
+        const field = (label, text) => h(React.Fragment, null, h('dt', null, t(label)), h('dd', { dir: 'ltr' }, text))
+        return h('section', { className: 'fvm-policy', 'aria-label': t('autoTitle'), 'aria-busy': busy },
+          h('style', null, automationStyles),
+          row(h('h3', null, withIcon('shield', t('autoTitle'))),
+            h('span', { role: 'status', 'data-on': active && !saved?.suspended && !busy },
+              busy ? t(activity) : saved && t(saved.suspended ? 'autoPaused' : active ? 'autoOn' : 'autoOff'))),
+          note(t('autoScope')),
+          saved && (saved.profiles.length ? h('label', null, t('autoProfile'),
+            h('select', { value: saved.selected || choice, disabled: busy || active,
+              onChange: e => { choose(e.target.value); setError('') } },
+            h('option', { value: '' }, t('autoChoose')),
+            ...saved.profiles.map(p => h('option', { key: p.id, value: p.id }, p.name === p.address ? p.address : `${p.name} · ${p.address}`))))
+            : note(t('autoEmpty'))),
+          profile && h('dl', null, field('autoAccount', profile.address), field('key', profile.key),
+            field('autoWorkspace', profile.localRoot || t('autoAll')), profile.remoteRoot && field('remoteFolder', profile.remoteRoot)),
+          (profile || active) && h('div', { id: info }, note(t('autoAccess'), 'fv-access-note'), note(t('autoRevoke'))),
+          error && h('p', { role: 'alert' }, error),
+          row(active ? button(t('autoDisable'), () => sync(null), '', busy, { 'aria-describedby': info })
+            : !!saved?.profiles.length && button(t('autoEnable'), () => { if (profile) void sync(profile) }, 'fv-activate', busy || !profile,
+              { 'aria-describedby': profile ? info : undefined }),
+            button(t('refresh'), () => sync(), '', busy)))
+      }
+      return function Automation({ view }) {
+        useSyncExternalStore(onLocale, language)
+        const online = useSyncExternalStore(onConnection, transport) === 'connected'
+        if (view !== 'page') return null
+        return online ? h(Policy) : note(t('offline'))
+      }
+    }
+
     return {
       inject: ['slots', 'locale', 'connection'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(namespace, { en, zh }), 'fusion-vm.locale')
         const Dock = createDock(ctx)
         ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id: 'fusion-vm', order: 5 }, Dock))
+        const configSlot = 'plugins.bundle.config', Automation = createAutomation(ctx)
+        ctx.slots.inject(configSlot, () => ctx.slots.register({ name: configSlot, key: '@lightcolors/dshm-plugin-fusion-vm' }, Automation))
       },
     }
   },

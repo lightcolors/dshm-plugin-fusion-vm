@@ -2,18 +2,44 @@
 !test/
 !test/*.js
 !test/*.py
+
+# Build output and dependencies
 dist/
 __pycache__/
 *.py[cod]
 node_modules/
+
+# Local configuration and credentials
 .env
 .env.*
+*.local.json
+*.local.yaml
+*.local.yml
+.npmrc
+.netrc
+.git-credentials
+
+# SSH identities, host records and key stores
 .ssh/
 *.key
 *.pem
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+*.pub
 id_ed25519
 id_rsa
 dshm_fusion_ed25519
-known_hosts
+authorized_keys
+known_hosts*
+
+# Editor settings, backups and logs
+.idea/
+.vscode/
+*.swp
+*.bak
+*.tmp
 *.log
 .DS_Store

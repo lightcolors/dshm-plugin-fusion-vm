@@ -15,11 +15,12 @@ import { apply, inject } from '../index.js'
 const owner = { principal: { kind: 'owner' } }
 const profile = { address: 'dev@192.168.56.20:2222', name: 'Development', key: DEFAULT_KEY, localRoot: '/project', remoteRoot: '/home/dev/my project' }
 const fingerprint = 'SHA256:' + 'F'.repeat(43)
+const clientFingerprint = 'SHA256:' + 'C'.repeat(43)
 const publicKey = 'ssh-ed25519 ' + Buffer.concat([Buffer.from('0000000b7373682d6564323535313900000020', 'hex'), Buffer.alloc(32, 3)]).toString('base64')
 const signal = () => new AbortController().signal
 function agentOf(id) {
   const effects = new Set()
-  return { id, session: { id }, ctx: {
+  return { id, session: { id, header: {} }, ctx: {
     effect(start) {
       const stop = start()
       const detach = async () => { if (effects.delete(detach)) await stop() }
@@ -33,10 +34,25 @@ function fixture(t, options = {}) {
   const agent = agentOf('s1'), other = agentOf('s2')
   const accounts = new Map([['s1', agent], ['s2', other]])
   const state = { trusted: true, authorized: true, key: true, cwd: '/project', calls: [], jobs: [], panels: new Map(),
-    route: new Map(), failures: false, scan: 0, fingerprint, ...options }
+    route: new Map(), failures: false, scan: 0, fingerprint, clientFingerprint, grants: new Map(), rows: new Map(), ...options }
   const ctx = {
     agents: { get: id => accounts.get(id) },
     sandboxPolicy: { resolve: () => ({ mode: state.restrict ? 'workspace-write' : 'danger-full-access' }) },
+    permissionPresets: { current: () => state.preset ?? 'danger-full-access' },
+    storageDomain: { async open(spec) {
+      assert.equal(spec.name, 'local_fusion_vm_automation')
+      if (state.storageError) throw new Error('sensitive storage details')
+      const parse = spec.tables.grants.valueSchema.parse
+      const table = {
+        get: key => state.grants.has(key) ? parse(state.grants.get(key)) : undefined,
+        put: async (key, value) => state.grants.set(key, structuredClone(parse(value))),
+        delete: async key => {
+          if (state.cannotDelete) throw new Error('private backend detail')
+          state.grants.delete(key)
+        },
+      }
+      return { table: () => table, async close() {} }
+    } },
     workingDirectory: { get: () => state.cwd, host: () => state.foreign }, get(k) { return this[k] },
   }
   function launch(target, cmd) {
@@ -74,19 +90,19 @@ function fixture(t, options = {}) {
     return child
   }
   const bridge = new FusionBridge(ctx.sandboxPolicy, launch)
-  const rows = new Map()
+  const rows = state.rows
   const profiles = { async list() { return [...rows.values()] }, async save(row) {
     const profile = { ...row, id: row.id || randomUUID() }; rows.set(profile.id, profile); return profile
   }, async remove(id) { rows.delete(id) }, async dispose() {} }
   const pairing = {
     async identities() { state.picked = true; return ['work_key'] },
     async verifyIdentity(target, value) {
-      assert.equal(target.key, DEFAULT_KEY); assert.equal(value, 'client')
+      assert.equal(target.key, DEFAULT_KEY); assert.equal(value, state.clientFingerprint)
       if (state.badKey) throw new Error('密钥不匹配')
     },
     async key(target, generate) {
       if (generate) { state.generated = target; state.key = true }
-      return state.key ? { exists: true, publicKey, fingerprint: 'client' } : { exists: false }
+      return state.key ? { exists: true, publicKey, fingerprint: state.clientFingerprint } : { exists: false }
     },
     async scan() { state.scan++; if (state.wait) await state.wait; if (state.networkDown) throw new Error('无法到达虚拟机。'); return { trusted: state.trusted, fingerprint: state.fingerprint } },
     async trust(target, expected) {
@@ -124,8 +140,254 @@ function fixture(t, options = {}) {
     assert.equal(result.ok, true, result.error?.message)
     return result.value.request
   }
-  return { ctx, core, state, agent, other, rpc, view, run, connect, tool, command, accounts, call, invite }
+  const settings = (input = {}, peer = owner) => core.rpc('automation', input, signal(), peer)
+  return { ctx, core, state, agent, other, rpc, view, run, connect, tool, command, accounts, call, invite, settings }
 }
+
+async function optIn(f, draft = profile) {
+  const saved = (await f.run('save', { profile: draft })).saved
+  const { revision, selected } = (await f.settings()).value
+  assert.equal(selected, '')
+  const result = await f.settings({ revision, profile: saved })
+  assert.equal(result.ok, true, result.error?.message)
+  assert.equal(result.value.selected, saved.id)
+  assert.notEqual(result.value.revision, revision)
+  assert.equal(f.state.calls.at(-1).cmd, PROBE)
+  assert.equal((await f.view()).bound, false)
+  return saved
+}
+
+test('自动授权默认关闭，仅所有者可对完整已保存档案验证开启，拒绝伪造及过期写入', async t => {
+  const f = fixture(t, { headless: true })
+  const saved = (await f.tool('vm_profiles', { action: 'save', ...profile, automatic: true })).profile
+  const { revision, selected } = (await f.settings()).value
+  assert.equal(selected, '')
+  assert.equal((await f.call('vm_request')).outcome, 'unavailable')
+  const input = { revision, profile: saved }
+  assert.equal((await f.settings(input, { principal: { kind: 'guest' } })).ok, false)
+  assert.equal((await f.settings({ ...input, sessionId: f.agent.id })).ok, false)
+  assert.equal((await f.settings({ ...input, profile: { ...saved, key: 'other' } })).ok, false)
+  assert.equal((await f.settings({ ...input, profile: { ...saved, password: 'no' } })).ok, false)
+  assert.equal((await f.rpc('automation', input)).ok, false)
+  await assert.rejects(f.call('vm_profiles', { action: 'automation', ...input }))
+  assert.equal(f.state.scan, 0)
+  const result = await f.settings(input)
+  assert.equal(result.ok, true)
+  assert.equal((await f.settings({ revision, profile: null })).ok, false)
+  assert.equal((await f.settings({ ...input, revision: result.value.revision })).ok, false)
+  assert.deepEqual(f.state.grants.get('default'), { profile: saved, keyFingerprint: clientFingerprint, hostFingerprint: fingerprint })
+  assert.equal(f.state.calls.length, 1)
+})
+
+test('DSH 授权存储独立于档案，能重开、校验、清除和释放', { skip: !process.env.DSH_INSTALL_DIR }, async t => {
+  const resolve = createRequire(process.env.DSH_INSTALL_DIR + '/package.json').resolve
+  const { DomainFacility, defineDomain } = await import(resolve('@deepseek-ai/dsh-storage-domain'))
+  const data = { tables: { grants: {} }, global: null }
+  const kv = { async open(descriptor) {
+    assert.equal(descriptor.name, 'local_fusion_vm_automation')
+    return {
+      loadAll: async () => structuredClone(data),
+      async putRecord(table, id, value) { data.tables[table][id] = structuredClone(value) },
+      async deleteRecord(table, id) { delete data.tables[table][id] },
+      async close() {},
+    }
+  } }
+  const facility = new DomainFacility({ storage: { backend: { get: () => ({ kv }) } }, emit() {}, logger: { warn() {} } }, { backend: 'isolated' })
+  const rows = new Map()
+  function open() {
+    const f = fixture(t, { rows, headless: true })
+    f.ctx.storageDomain = { open: spec => facility.open(defineDomain(spec)) }
+    return f
+  }
+  const f = open(), saved = await optIn(f)
+  assert.deepEqual(data.tables.grants.default.profile, saved)
+  await f.core.dispose()
+  assert.equal(facility.get('local_fusion_vm_automation'), undefined)
+  const g = open()
+  assert.equal((await g.call('vm_request')).mode, 'enabled')
+  const { revision } = (await g.settings()).value
+  const previous = structuredClone(data.tables.grants.default)
+  assert.equal((await g.settings({ revision, profile: null })).ok, true)
+  assert.deepEqual(data.tables.grants, {})
+  await g.core.dispose()
+  data.tables.grants.default = { ...previous, hostFingerprint: '' }
+  const invalid = open()
+  assert.equal((await invalid.call('vm_request')).ready, false)
+  assert.equal(invalid.state.scan, 0)
+})
+
+test('自动授权跨实例保留但不继承绑定，静默状态不拨号，只读后按需升级且不回放', async t => {
+  const f = fixture(t, { headless: true })
+  const saved = await optIn(f)
+  const { rows, grants } = f.state
+  await f.core.dispose()
+  const g = fixture(t, { rows, grants, headless: true })
+  assert.equal((await g.settings()).value.selected, saved.id)
+  assert.equal((await g.call('vm_status', { request: 'none' })).bound, false)
+  assert.equal(g.state.scan, 0)
+  const read = await g.call('vm_status')
+  assert.equal(read.mode, 'readonly'); assert.equal(read.automatic, true)
+  const granted = await g.call('vm_exec', { command: 'echo hello' })
+  assert.equal(granted.executed, false); assert.equal(granted.ready, true); assert.equal(granted.mode, 'enabled')
+  assert.equal(granted.target, profile.address); assert.equal(granted.mapping.remoteRoot, profile.remoteRoot)
+  assert.equal(granted.backend, 'local'); assert.equal(g.state.panels.size + g.state.route.size, 0)
+  assert.deepEqual(g.state.calls.map(c => c.cmd), [PROBE, PROBE])
+  assert.equal((await g.call('vm_request')).ready, true)
+  assert.equal((await g.call('vm_exec', { command: 'echo hello' })).exitCode, 0)
+  assert.equal(g.state.calls.length, 3)
+  assert.equal((await g.call('vm_status', { request: 'none' }, g.other)).bound, false)
+  assert.equal((await fixture(t, { rows }).settings()).value.selected, '')
+})
+
+test('不自动信任、生成或安装密钥；登录、主机及密钥核验失败不保存也不自动授权', async t => {
+  for (const options of [{ key: false }, { badKey: true }, { trusted: false }, { networkDown: true }, { authorized: false }]) {
+    const f = fixture(t, { headless: true, ...options })
+    const saved = (await f.run('save', { profile })).saved
+    const result = await f.settings({ revision: (await f.settings()).value.revision, profile: saved })
+    assert.equal(result.ok, false); assert.equal(f.state.grants.size, 0)
+    assert.equal(f.state.generated, undefined); assert.equal(f.state.panels.size, 0)
+  }
+  for (const change of [{ fingerprint: clientFingerprint }, { clientFingerprint: fingerprint }, { trusted: false }, { authorized: false }]) {
+    const f = fixture(t, { headless: true })
+    await optIn(f); Object.assign(f.state, change)
+    assert.equal((await f.call('vm_request')).outcome, 'unavailable')
+    assert.equal((await f.view()).bound, false)
+    assert.equal(f.state.calls.length, change.authorized === false ? 2 : 1)
+  }
+})
+
+test('自动授权排除自动审核、缺失权限服务、分支、子会话、工作区不符和其他远程主机', async t => {
+  const f = fixture(t, { headless: true })
+  await optIn(f)
+  for (const header of [{ origin: 'side' }, { origin: 'subagent' }, { origin: 'rewind' }, { parentSession: 'main' }]) {
+    f.agent.session.header = header
+    assert.equal((await f.call('vm_request')).ready, false)
+  }
+  f.agent.session.header = {}
+  f.state.preset = 'auto'; assert.equal((await f.call('vm_request')).ready, false)
+  f.state.preset = undefined; f.state.cwd = '/elsewhere'; assert.equal((await f.call('vm_request')).ready, false)
+  f.state.cwd = '/project'; f.state.foreign = true; await assert.rejects(f.call('vm_request'), /本机工作区/)
+  f.state.foreign = false; f.state.restrict = true; await assert.rejects(f.call('vm_request'), /完全访问/)
+  f.state.restrict = false; delete f.ctx.permissionPresets
+  assert.equal((await f.call('vm_request')).ready, false)
+  assert.equal(f.state.scan, 1)
+})
+
+test('仅升级已验证的同一档案，绝不切换手动绑定或干预其他手动授权', async t => {
+  const f = fixture(t, { headless: true })
+  const saved = await optIn(f)
+  await f.connect(saved)
+  assert.equal((await f.call('vm_request')).mode, 'enabled')
+  const another = { ...profile, address: 'other@10.0.0.10:22' }
+  await f.run('connect', { profile: another }, f.other)
+  assert.equal((await f.call('vm_request', {}, f.other)).ready, false)
+  await f.run('enable', {}, f.other)
+  const { revision } = (await f.settings()).value
+  assert.equal((await f.settings({ revision, profile: null })).value.selected, '')
+  assert.equal((await f.view()).bound, false)
+  const manual = await f.view(f.other)
+  assert.equal(manual.target, another.address); assert.equal(manual.mode, 'enabled')
+})
+
+test('修改或删除指定档案撤销所有自动会话；改回原值不会恢复', async t => {
+  for (const remove of [false, true]) {
+    const f = fixture(t, { headless: true })
+    const saved = await optIn(f)
+    assert.equal((await f.call('vm_request')).mode, 'enabled')
+    assert.equal((await f.call('vm_request', { mode: 'read' }, f.other)).mode, 'readonly')
+    await f.run('terminal')
+    if (remove) await f.run('remove', { id: saved.id }, f.other)
+    else {
+      await f.call('vm_profiles', { action: 'save', ...saved, remoteRoot: '/tmp/new' })
+      await f.call('vm_profiles', { action: 'save', ...saved })
+    }
+    assert.equal((await f.settings()).value.selected, '')
+    assert.equal(f.state.grants.size + f.state.panels.size, 0)
+    for (const who of [f.agent, f.other]) assert.equal((await f.view(who)).bound, false)
+  }
+})
+
+test('会话手动恢复只读、断开、权限降级和 SSH 中断后不能再次自动执行', async t => {
+  for (const reason of ['readonly', 'off', 'preset', 'event', 'cwd', 'loss']) {
+    const f = fixture(t, { headless: true })
+    await optIn(f)
+    assert.equal((await f.call('vm_request')).mode, 'enabled')
+    if (reason === 'preset' || reason === 'cwd') {
+      f.state.preset = reason === 'preset' ? 'auto' : undefined
+      if (reason === 'cwd') f.state.cwd = '/other'
+      await assert.rejects(f.call('vm_exec', { command: 'never' }))
+      f.state.preset = undefined; f.state.cwd = '/project'
+    } else if (reason === 'event') f.core.restrict(f.agent.session, true)
+    else if (reason === 'loss') {
+      f.state.failures = true; await assert.rejects(f.call('vm_connect')); f.state.failures = false
+      await f.run('check')
+    } else await f.run(reason)
+    assert.equal((await f.call('vm_request')).ready, false, reason)
+    assert.equal(f.state.scan, 2); assert.ok((await f.settings()).value.selected)
+    assert.equal((await f.call('vm_request', {}, f.other)).mode, 'enabled')
+  }
+})
+
+test('存储不可读时仅手动；关闭写入失败也先撤权、暂停自动化并允许重试', async t => {
+  const f = fixture(t, { headless: true, storageError: true })
+  const unavailable = await f.settings()
+  assert.equal(unavailable.ok, false); assert.doesNotMatch(unavailable.error.message, /sensitive/)
+  assert.equal((await f.call('vm_request')).outcome, 'unavailable')
+  f.state.storageError = false
+  await optIn(f)
+  assert.equal((await f.call('vm_request')).mode, 'enabled')
+  const disable = async () => f.settings({ revision: (await f.settings()).value.revision, profile: null })
+  f.state.cannotDelete = true
+  assert.match((await disable()).error.message, /暂停/)
+  assert.equal((await f.view()).bound, false)
+  assert.equal((await f.settings()).value.suspended, true)
+  assert.equal((await f.call('vm_request', {}, f.other)).ready, false)
+  f.state.cannotDelete = false
+  assert.equal((await disable()).value.selected, '')
+  assert.equal(f.state.grants.size, 0)
+})
+
+test('验证失败回到正常人工请求，拒绝后不因网络恢复自动放行', async t => {
+  const f = fixture(t)
+  await optIn(f); f.state.networkDown = true
+  const waiting = f.call('vm_request'), prompt = await f.invite()
+  assert.equal(prompt.mode, 'execute'); assert.equal((await f.view()).bound, false)
+  await f.core.rpc('decline', { sessionId: f.agent.id, id: prompt.id }, signal(), owner)
+  assert.equal((await waiting).outcome, 'declined')
+  f.state.networkDown = false
+  assert.equal((await f.call('vm_request')).outcome, 'declined'); assert.equal(f.state.scan, 2)
+})
+
+test('开启验证期间档案发生变化，旧页面不能保存授权', async t => {
+  const f = fixture(t)
+  const saved = (await f.run('save', { profile })).saved
+  const { promise, resolve } = Promise.withResolvers()
+  f.state.wait = promise
+  const pending = f.settings({ revision: (await f.settings()).value.revision, profile: saved })
+  await new Promise(r => setImmediate(r)); assert.equal(f.state.scan, 1)
+  await f.call('vm_profiles', { action: 'save', ...saved, address: 'dev@10.0.0.20' })
+  resolve(); assert.equal((await pending).ok, false); assert.equal(f.state.grants.size, 0)
+})
+
+test('验证进行中不重复拨号，关闭、断开、取消或切换权限后不绑定', async t => {
+  for (const reason of ['disable', 'off', 'abort', 'preset']) {
+    const f = fixture(t, { headless: true })
+    await optIn(f)
+    const { promise, resolve } = Promise.withResolvers(), controller = new AbortController()
+    f.state.wait = promise
+    const result = f.call('vm_request', {}, f.agent, controller.signal)
+    await new Promise(r => setImmediate(r)); assert.equal(f.state.scan, 2)
+    assert.equal((await f.call('vm_request')).ready, false)
+    if (reason === 'disable') assert.equal((await f.settings({ revision: (await f.settings()).value.revision, profile: null })).ok, true)
+    if (reason === 'off') await f.command('off')
+    if (reason === 'abort') controller.abort()
+    if (reason === 'preset') f.state.preset = 'auto'
+    resolve()
+    if (reason === 'abort') await assert.rejects(result, { name: 'AbortError' })
+    else assert.equal((await result).ready, false)
+    assert.equal((await f.view()).bound, false); assert.equal(f.state.scan, 2)
+  }
+})
 
 test('未绑定的状态请求等待用户连接，静默检查不弹窗，只读完成不申请执行或切换 Bash', async t => {
   const { agent, call, core, invite, view, connect, state } = fixture(t)
@@ -443,7 +705,7 @@ test('first use: generate on click, verify fingerprint, authorize only on reques
   assert.equal(initial.profiles.length, 1); assert.equal(state.scan, 0)
   const next = await run('generate')
   assert.equal(state.generated.key, DEFAULT_KEY); assert.equal(next.pending.phase, 'trust')
-  assert.equal(next.pending.fingerprint, fingerprint); assert.equal(next.pending.keyFingerprint, 'client')
+  assert.equal(next.pending.fingerprint, fingerprint); assert.equal(next.pending.keyFingerprint, clientFingerprint)
   assert.equal(JSON.stringify(next).includes(publicKey), false)
   await assert.rejects(run('authorize')); await assert.rejects(run('trust', { fingerprint: 'other' }))
   assert.equal(state.trusted, false); assert.equal(state.calls.length, 0)
@@ -644,6 +906,7 @@ test('DSH Cordis: host channel, command, owner RPC and tool share one instance a
       return data.result
     }
     const invoke = line => ctx.commands.find(agent, 'fusion').handler({ ...parseCommand(line), agent, signal: signal() })
+    assert.equal((await rpc({}, 'automation')).value.selected, '')
     assert.equal((await invoke('/fusion bind dev@192.168.56.20:2222')).kind, 'success')
     const result = await rpc({ sessionId: 'session', action: 'overview' })
     assert.equal(result.ok, true, result.error?.message); assert.equal(result.value.profile.address, profile.address)
@@ -668,10 +931,17 @@ test('DSH Cordis: host channel, command, owner RPC and tool share one instance a
 test('browser bundle uses only host React, matched RPC, complete translations and theme token colors', async () => {
   const read = name => readFile(new URL('../' + name, import.meta.url), 'utf8')
   const host = JSON.parse(await read('package.json')), client = await read('client.js')
-  assert.equal(host.version, '0.4.0'); assert.equal(host.exports['./client'], './client.js')
+  assert.equal(host.version, '0.4.1'); assert.equal(host.exports['./client'], './client.js')
   assert.ok(client.includes(`id: '${host.name}'`)); assert.ok(client.includes(`const channel = '${channel}'`))
   assert.deepEqual(Array.from(client.matchAll(/require\('([^']+)'\)/g), match => match[1]), ['react'])
   assert.match(client, /conversation\.composer\.dock/); assert.match(client, /useDocumentPortal\(\)/)
+  assert.ok(client.includes(`name: configSlot, key: '${host.name}'`))
+  assert.match(client, /configSlot = 'plugins\.bundle\.config'/)
+  const [dock, policy] = client.split('function createAutomation(ctx)')
+  assert.doesNotMatch(dock, /rpc\.call\(channel, 'automation'|t\('autoEnable'\)/)
+  assert.match(policy, /if \(view !== 'page'\) return null/)
+  assert.match(policy, /revision: saved.revision, profile: change/)
+  assert.match(policy, /busy \|\| !profile/)
   assert.doesNotMatch(client, /innerHTML|dangerouslySetInnerHTML|\.appendChild|remote\.commands|localStorage|#[a-f\d]{3,8}\b|\brgba?\(/i)
   const keys = lang => new Set([...client.split(`const ${lang} = {`)[1].split('\n    }')[0].matchAll(/(?:^|,|\n)\s*(\w+): '/g)].map(m => m[1]))
   assert.deepEqual(keys('en'), keys('zh')); assert.ok(keys('zh').size >= 65)
@@ -793,16 +1063,32 @@ test('管理入口与删除确认分开', async () => {
   assert.match(editor, /setDeleting\(true\)/); assert.match(editor, /t\('dismiss'\), cancel/)
 })
 
-test('授权优先于终端和高级设置；授权、恢复、切换分开确认，暂停时可直接切回本机', async () => {
+test('权限卡先显示完整说明，只有手动点击红色按钮才直接授权', async () => {
+  const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const start = client.indexOf("className: 'fv-access'")
+  const grant = client.slice(start, client.indexOf("h('details'", start))
+  assert.match(client, /grantHelp: '仅限本会话。.*任意 Linux 命令、写入文件、使用独立终端和管理后台服务，范围不限于工作目录。工具结果会进入对话，包括助手读取的服务日志。'/)
+  assert.match(client, /grantHelp: 'In this session only,.*not limited to the working folder.*service logs/)
+  assert.match(client, /\.fv-grant-help\{color:var\(--fv-ink\)/)
+  assert.match(client, /\.fv-grant[^{]*\{[^}]*var\(--dsw-alias-state-error-primary\)/)
+  assert.match(client, /enable: '授权助手使用虚拟机'/)
+  assert.match(grant, /id: grantHelpId, className: 'fv-grant-help'.*t\('grantHelp'\)[\s\S]*button\(t\('enable'\)/)
+  assert.match(grant, /button\(t\('enable'\), \(\) => \{ if \(canEnable && !busy\) void act\('enable'\) \}, 'fv-primary fv-grant', busy \|\| !canEnable/)
+  assert.match(grant, /'aria-describedby': ready \? grantDescription/)
+  assert.ok(client.includes('resuming ? `${grantHelpId} ${resumeId}` : grantHelpId'))
+  assert.equal(client.match(/act\('enable'\)/g)?.length, 1)
+  assert.doesNotMatch(client, /grantConfirm|enableAsk|setAsk\('enable'\)|ask === 'enable'/)
+  assert.doesNotMatch(grant, /autoFocus|act\('(?!enable')/)
+})
+
+test('授权优先于终端和高级设置；恢复只读、切换和断开仍需确认，暂停时可直接切回本机', async () => {
   const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const connected = client.slice(client.indexOf('function Connected('), client.indexOf('function Dialog('))
   const start = connected.indexOf("className: 'fv-access'"), fold = connected.indexOf("h('details'"), manual = connected.indexOf('row(s.native.open')
   assert.ok(start > 0 && fold > start && manual > fold)
   const grant = connected.slice(start, fold), advanced = connected.slice(fold, manual)
-  assert.match(client, /enable: '授权助手使用虚拟机'/); assert.match(client, /grantConfirm: '确认授权'/)
-  assert.match(grant, /primary\(t\('enable'\)\).*setAsk\('enable'\).*'fv-primary'.*!canEnable/)
   assert.match(grant, /setAsk\('readonly'\)/); assert.match(grant, /primary\(t\('chat'\)\), dismiss/)
-  assert.doesNotMatch(grant, /act\(|t\('(?:route|backend|terminal|local|linux)'\)/)
+  assert.doesNotMatch(grant, /t\('(?:route|backend|terminal|local|linux)'\)/)
   assert.match(connected, /\[advanced, setAdvanced\] = useState\(false\)/)
   assert.match(advanced, /open: advanced/); assert.match(advanced, /t\('advanced'\)/)
   assert.match(advanced, /t\('backend'\)/); assert.match(advanced, /setAsk\('linux'\)/)
@@ -810,11 +1096,13 @@ test('授权优先于终端和高级设置；授权、恢复、切换分开确�
   assert.match(advanced, /!enabled && !linux && note\(t\('needEnable'\)\)/)
   assert.match(connected, /t\('current'\)\), code\(s.mapping.localRoot\)/)
   assert.match(connected, /t\('remoteFolder'\)\), code\(s.mapping.remoteRoot\)/)
-  assert.match(connected, /ask === 'enable' && linux/); assert.match(connected, /t\('resumeAsk'\)/)
-  assert.match(connected, /ask === 'linux' \|\| resume \? paths : null/)
+  assert.match(connected, /const resuming = warning === 'resume'/)
+  assert.match(grant, /resuming && paths[\s\S]*t\('grantHelp'\)/)
+  assert.match(connected, /ask === 'linux' \? paths : null/)
   assert.match(connected.slice(0, start), /paused && restore/)
+  assert.match(connected, /setAsk\('off'\)/)
   assert.match(connected, /if \(!blocked && !busy\) void act\(ask\)/)
-  assert.doesNotMatch(connected, /act\('(?:linux|enable|readonly)'\)/)
+  assert.doesNotMatch(connected, /act\('(?:linux|off|readonly)'\)/)
 })
 
 test('底栏按钮只渲染图标和状态点，保留键盘、悬停、读屏及面板的完整状态', async () => {

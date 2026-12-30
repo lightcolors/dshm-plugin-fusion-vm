@@ -10,10 +10,10 @@ const path = string('虚拟机内普通文件的绝对路径。显式设置工�
 const cwd = string('虚拟机内的绝对目录；显式配置映射时默认进入映射目录并允许相对路径，否则默认登录目录。')
 
 const definitions = [
-  ['vm_status', '查本会话的融合 Linux 连接、权限和上次检测；默认未验证时请用户连接。', {
+  ['vm_status', '查本会话的融合 Linux 连接、权限和上次检测；默认未验证时请求只读连接。', {
     request: { type: 'string', enum: ['auto', 'none', 'read', 'execute'], description: '仅查状态用 none；需等待指定权限用 read 或 execute。' },
   }],
-  ['vm_request', '任务需要融合虚拟机时优先调用。等待用户连接并按需授权，最长 3 分钟。ready 后核对目标继续原任务，否则告知用户并暂停，勿改在本机执行。', {
+  ['vm_request', '任务需要融合虚拟机时优先调用。按用户预授权连接指定目标，否则等待用户操作，人工等待最长 3 分钟。ready 后核对目标继续原任务，否则告知用户并暂停，勿改在本机执行。', {
     mode: { type: 'string', enum: ['read', 'execute'], description: '仅查阅用 read；默认 execute。' },
     reason: string('给用户的简短用途，单行最多 120 字，勿含命令或敏感信息。'),
   }],
@@ -24,7 +24,7 @@ const definitions = [
     localRoot: string('可选，本机会话目录的绝对路径，必须与 remoteRoot 成对设置。'),
     remoteRoot: string('对应的 Linux 绝对目录。仅做路径转换，不同步内容。'),
   }, ['action']],
-  ['vm_connect', '复检当前 SSH 目标；失败则恢复只读并关闭终端、清理托管服务。未绑定时请用户连接。', {}],
+  ['vm_connect', '复检当前 SSH 目标；失败则恢复只读并关闭终端、清理托管服务。未绑定时请求只读连接。', {}],
   ['vm_exec', '在已授权的融合 Linux 虚拟机中运行一次 Bash 命令。返回退出码及限长输出；超时不保证远端已停止。', {
     command: string('Bash 命令，最多 32 KiB。不要放入凭据。'), cwd, timeoutMs: integer('1000–300000，默认 30000。'),
   }, ['command']],
@@ -65,6 +65,9 @@ export function apply(ctx) {
     // A background service must not depend on another tool call to notice a
     // permission downgrade. Do not inspect unrelated session event data.
     if (event.type === 'sandbox/mode' && event.data.mode !== 'danger-full-access') bridge.restrict(session)
+    if (event.type === 'working-directory/change' ||
+        (event.type === 'permission/preset' && event.data.preset !== 'danger-full-access') ||
+        (event.type === 'approval/policy' && event.data.policy !== 'never')) bridge.restrict(session, true)
   })
   ctx.inject(['connection', 'webServer'], scope => {
     scope.connection.rpc.handle(channel, (method, payload, signal, peer) => bridge.rpc(method, payload, signal, peer))
@@ -77,7 +80,7 @@ export function apply(ctx) {
   const registered = new Map()
   for (const [name, description, properties, required = []] of definitions) {
     const definition = {
-      name, description, host: 'independent', timeoutMs: name === 'vm_exec' ? 310000 : name === 'vm_profiles' ? 40000 : REQUEST_MS + 15000,
+      name, description, host: 'independent', timeoutMs: name === 'vm_exec' ? 310000 : name === 'vm_profiles' ? 40000 : REQUEST_MS + 45000,
       parameters: { type: 'object', properties, required, additionalProperties: false },
       output: {
         schema: { type: 'object', additionalProperties: true },

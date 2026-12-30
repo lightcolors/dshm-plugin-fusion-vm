@@ -1,6 +1,6 @@
 {
   "name": "@lightcolors/dshm-plugin-fusion-vm",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "lightcolors",
   "license": "MIT",
   "homepage": "https://github.com/lightcolors/dshm-plugin-fusion-vm#readme",
@@ -9,7 +9,7 @@
     "url": "git+https://github.com/lightcolors/dshm-plugin-fusion-vm.git"
   },
   "bugs": { "url": "https://github.com/lightcolors/dshm-plugin-fusion-vm/issues" },
-  "description": "Request a Fusion Linux VM connection on demand and manage background services with per-session authorization.",
+  "description": "Connect to a Fusion Linux VM with manual session access or optional on-demand authorization for one trusted profile.",
   "type": "module",
   "private": true,
   "engines": { "dsh": "^0.4.0-rc.1" },
@@ -21,7 +21,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "client.js", "src", "locale", "icon.svg", "cordis.patch.yml", "README.md", "LICENSE"],
+  "files": ["index.js", "client.js", "src", "locale", "icon.svg", "cordis.patch.yml", "README.md", "CHANGELOG.md", "LICENSE"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

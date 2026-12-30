@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { Automation } from './automation.js'
 import { FusionBridge } from './bridge.js'
 import { DEFAULT_KEY, parseTarget, quote } from './ssh.js'
 import { Profiles, normalizeProfile } from './profiles.js'
@@ -80,7 +82,10 @@ export class FusionController {
     this.ctx = ctx
     this.bridge = services.bridge ?? new FusionBridge(ctx.sandboxPolicy)
     this.pairing = services.pairing ?? new Pairing()
-    this.profiles = services.profiles ?? new Profiles(ctx)
+    this.profiles = new Automation(ctx, services.profiles ?? new Profiles(ctx), this.pairing, this.bridge.launch,
+      () => Promise.allSettled([...this.#sessions].map(([agent, state]) => {
+        if (state.automatic || state.verifying) return this.#revoke(agent, state, false)
+      })))
     this.panel = services.panel ?? new NativePanel(ctx)
     this.routing = services.routing ?? new LinuxRouting(ctx)
     this.requests = services.requests ?? new ConnectionRequests()
@@ -90,7 +95,10 @@ export class FusionController {
       const state = this.#sessions.get(agent)
       // A failed first public-key check is part of pairing, not a disconnect.
       if (!state?.pending) this.requests.finish(agent, 'disconnected')
-      if (state) rotate(state)
+      if (state) {
+        if (!state.pending) state.autoBlocked = true
+        rotate(state)
+      }
       return this.panel.close(agent)
     }
   }
@@ -99,7 +107,8 @@ export class FusionController {
     if (this.#disposed || !agent?.ctx || !agent.session) throw new Error(inactive)
     let state = this.#sessions.get(agent)
     if (state) return state
-    state = { token: randomUUID(), stop: new AbortController(), pending: null, profile: null, busy: false }
+    state = { token: randomUUID(), stop: new AbortController(), pending: null, profile: null, busy: false,
+      automatic: null, autoBlocked: false, verifying: false }
     state.detach = agent.ctx.effect(() => async () => {
       this.#sessions.delete(agent)
       this.requests.finish(agent, 'disconnected')
@@ -110,17 +119,30 @@ export class FusionController {
     return state
   }
 
+  #fullPreset(agent) {
+    const { header } = agent.session
+    // Auto review can have the very same sandbox mode as Full Access.
+    if (!header || header.origin != null || header.parentSession != null) return false
+    try { return this.ctx.get('permissionPresets')?.current(agent.session) === 'danger-full-access' }
+    catch { return false }
+  }
+
   #guard(agent, signal) {
     signal?.throwIfAborted()
     if (this.#disposed || !isPrimary(this.ctx, agent)) throw new Error(inactive)
     this.bridge.assertAccess(agent)
     if (this.ctx.get('workingDirectory')?.host(agent.session)) throw new Error('请先切回本机工作区，不能在其他远程主机上启用融合虚拟机。')
+    const grant = this.#sessions.get(agent)?.automatic
+    if (grant && (!this.#fullPreset(agent) || !this.profiles.matches(grant) ||
+        (grant.profile.localRoot && grant.profile.localRoot !== this.ctx.workingDirectory.get(agent.session)))) throw new Error(changed)
   }
 
   async #revoke(agent, state, restoreLocal, editing = false) {
     if (!editing) this.requests.finish(agent, 'disconnected')
     state.stop.abort()
     state.stop = new AbortController()
+    state.autoBlocked = true
+    state.automatic = null
     state.profile = state.pending = null
     rotate(state)
     // Never silently restore local Bash on a failed network operation or policy change.
@@ -131,10 +153,11 @@ export class FusionController {
 
   // The post-commit session event is fire-and-forget. Remove capabilities
   // synchronously, then drain the owned transports before plugin disposal.
-  restrict(session) {
+  restrict(session, automaticOnly = false) {
     if (this.#disposed) return
     const agent = this.ctx.agents.get(session.id), state = this.#sessions.get(agent)
     if (!state || agent.session !== session) return
+    if (automaticOnly && !state.automatic && !state.verifying) return
     const cleanup = this.#revoke(agent, state, false)
     this.#cleanups.add(cleanup)
     const done = () => this.#cleanups.delete(cleanup)
@@ -145,7 +168,7 @@ export class FusionController {
     signal?.throwIfAborted()
     try { this.#guard(agent) } catch (error) {
       const state = this.#sessions.get(agent)
-      if (state && (state.pending || this.requests.current(agent) || this.bridge.current(agent) || this.panel.status(agent).open)) {
+      if (state && (state.verifying || state.pending || this.requests.current(agent) || this.bridge.current(agent) || this.panel.status(agent).open)) {
         await this.#revoke(agent, state, false)
       }
       throw error
@@ -208,10 +231,14 @@ export class FusionController {
 
   // Called only by the authenticated owner transport. No command or tool accepts this payload.
   async rpc(method, input, signal, peer) {
-    if (peer?.principal?.kind !== 'owner' || !['manage', 'watch', 'decline'].includes(method)) return failure('只有当前配置的所有者可管理虚拟机。')
+    if (peer?.principal?.kind !== 'owner' || !['manage', 'watch', 'decline', 'automation'].includes(method)) return failure('只有当前配置的所有者可管理虚拟机。')
     if (peer.signal) signal = AbortSignal.any([signal, peer.signal])
     try {
       if (this.#disposed) throw new Error(inactive)
+      if (method === 'automation') {
+        verifyFields(input, ['revision', 'profile'])
+        return { ok: true, value: await this.profiles.settings(input, signal) }
+      }
       if (method !== 'manage') return await this.#invite(method, input, signal)
       const data = request(input)
       signal.throwIfAborted()
@@ -403,6 +430,7 @@ export class FusionController {
     }
     const result = await this.bridge.command({ agent, signal, rawInput: action })
     if (result.kind === 'success' && action === 'readonly') {
+      state.autoBlocked = true
       this.requests.finish(agent, 'disconnected')
       await Promise.all([this.panel.close(agent), this.routing.disable(agent)])
     }
@@ -464,8 +492,49 @@ export class FusionController {
     return this.#remote('vm_service', args, exec)
   }
 
-  // Background tools call this only before an operation has been dispatched.
-  // A connection request never reserves the binding's operation lock.
+  // Verify without binding or replaying the caller's operation. Recheck the
+  // same live session, selection and workspace before committing any access.
+  async #automatic(agent, state, mode, cwd, signal) {
+    const binding = this.bridge.current(agent), stop = state.stop.signal
+    const eligible = () => !state.autoBlocked && !state.pending && !this.requests.current(agent) &&
+      !this.routing.active(agent) && this.#fullPreset(agent) && this.bridge.current(agent) === binding &&
+      (!binding || (state.profile?.id && binding.lastProbe && !binding.enabled && !binding.active && !binding.releasing))
+    if (state.busy || !eligible()) return
+    const grant = await this.profiles.current().catch(() => null)
+    signal.throwIfAborted()
+    if (stop.aborted) return 'disconnected'
+    if (!grant || !this.profiles.matches(grant) || state.busy || !eligible()) return
+    const { profile } = grant
+    if ((profile.localRoot && profile.localRoot !== cwd) || (binding &&
+        (!isDeepStrictEqual(profile, state.profile) || !isDeepStrictEqual(binding.target, targetOf(profile))))) return
+    const check = () => {
+      this.#guard(agent, signal)
+      return !stop.aborted && this.#sessions.get(agent) === state && this.profiles.matches(grant) && eligible() &&
+        this.ctx.workingDirectory.get(agent.session) === cwd
+    }
+    if (!check()) return 'changed'
+    state.busy = state.verifying = true
+    try {
+      const combined = AbortSignal.any([signal, stop, AbortSignal.timeout(30000)])
+      const { target, checked } = await this.profiles.verify(profile, combined, grant)
+      combined.throwIfAborted()
+      if (!check()) return 'changed'
+      if (profile.localRoot && !mappingOf(cwd, profile, checked)) return
+      const current = binding ?? this.bridge.bind(agent, target, checked)
+      current.lastProbe = checked
+      current.enabled = mode === 'execute'
+      state.profile = profile
+      state.automatic = grant
+      rotate(state)
+    } catch {
+      signal.throwIfAborted()
+      if (stop.aborted) return 'disconnected'
+      if (!check()) return 'changed'
+      // A failed upgrade must not leave a stale automatic read binding usable.
+      if (state.automatic) await this.#revoke(agent, state, false)
+    } finally { state.busy = state.verifying = false }
+  }
+
   async request(args, { agent, signal }) {
     const options = requestOptions(args)
     if (!isPrimary(this.ctx, agent)) return waitingResult('unavailable')
@@ -474,11 +543,19 @@ export class FusionController {
     const state = this.#session(agent)
     const cwd = this.ctx.get('workingDirectory')?.get(agent.session)
     if (!this.#ready(agent, state, options.mode)) {
+      const stopped = await this.#automatic(agent, state, options.mode, cwd, signal)
+      signal.throwIfAborted()
+      if (stopped) return waitingResult(stopped)
+      if (this.#sessions.get(agent) !== state || this.ctx.workingDirectory.get(agent.session) !== cwd) return waitingResult('changed')
+      this.#guard(agent, signal)
+    }
+    if (!this.#ready(agent, state, options.mode)) {
       if (!this.canInvite()) return waitingResult('unavailable')
       const binding = this.bridge.current(agent)
       if (state.busy || binding?.active || binding?.releasing) throw new Error(conflict)
       if (binding?.lastProbe && state.profile?.remoteRoot && !this.#snapshot(agent, state).mapping) return waitingResult('changed')
       const outcome = await this.requests.wait(agent, options, signal)
+      if (outcome === 'declined' || outcome === 'timeout') state.autoBlocked = true
       if (outcome !== 'ready') return waitingResult(outcome)
     }
     signal.throwIfAborted()
@@ -488,6 +565,7 @@ export class FusionController {
         this.ctx.get('workingDirectory')?.get(agent.session) !== cwd || !this.#ready(agent, state, options.mode)) return waitingResult('changed')
     const { target, mode, backend, mapping } = this.#snapshot(agent, state)
     return { ready: true, outcome: 'ready', bound: true, target, mode, backend, mapping,
+      ...(state.automatic ? { automatic: true } : {}),
       message: '已满足本次权限请求。请核对虚拟机目标和工作目录，继续原任务。' }
   }
 
@@ -518,7 +596,7 @@ export class FusionController {
       const result = await this.request({ mode }, exec)
       if (!result.ready) return result
       if (name === 'vm_connect') return this.bridge.current(agent)?.lastProbe ?? waitingResult('changed')
-      return { ...result, executed: false, message: '用户已完成连接，原操作尚未执行。请核对目标和工作目录，继续原任务并重新调用所需工具，不要改在本机执行。' }
+      return { ...result, executed: false, message: '连接已就绪，原操作尚未执行。请核对目标和工作目录，继续原任务并重新调用所需工具，不要改在本机执行。' }
     }
     return this.tool(name, args, exec)
   }
@@ -534,6 +612,7 @@ export class FusionController {
     if (name === 'vm_status') {
       const status = await this.bridge.tool(name, args, exec)
       return { ...status, backend: this.routing.active(agent) ? 'linux' : 'local',
+        ...(state.automatic ? { automatic: true } : {}),
         mapping: this.#snapshot(agent, state).mapping, nativeTerminal: this.panel.status(agent).open }
     }
     if (state?.busy || state?.pending) throw new Error(conflict)
@@ -557,7 +636,8 @@ export class FusionController {
   async dispose() {
     this.#disposed = true
     this.requests.dispose()
+    const closing = this.profiles.dispose()
     await Promise.allSettled([...this.#cleanups, ...[...this.#sessions.values()].map(state => state.detach())])
-    await Promise.all([this.bridge.dispose(), this.routing.dispose(), this.panel.dispose(), this.profiles.dispose()])
+    await Promise.all([this.bridge.dispose(), this.routing.dispose(), this.panel.dispose(), closing])
   }
 }
