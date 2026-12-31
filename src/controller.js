@@ -465,13 +465,13 @@ export class FusionController {
         return { kind: 'success', text: '已断开并恢复本机 Bash，已尝试停止托管服务。远端任务可能仍在运行。' }
       }
       await this.#access(agent, signal)
-      if (state.busy || state.pending) throw new Error('请先在「Linux 虚拟机」完成配对或用 /fusion off 取消。')
+      if (state.busy || state.pending) throw new Error('请先在「Linux 虚拟机」完成配对或用 /fusionvm off 取消。')
       if (action === 'status') {
         const result = await this.bridge.command(input)
         if (this.routing.active(agent)) result.text += '\n当前会话 Bash：Linux。'
         return result
       }
-      if (/^bind\s/.test(action) && this.routing.active(agent)) throw new Error('请先 /fusion off。')
+      if (/^bind\s/.test(action) && this.routing.active(agent)) throw new Error('请先 /fusionvm off。')
       state.busy = true
       try {
         if (action === 'enable' || action === 'readonly') return await this.#mode(agent, action, signal)

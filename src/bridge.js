@@ -4,10 +4,10 @@ import { VmServices } from './services.js'
 
 const usage = `融合开发引擎 · 仅当前会话\n` +
   `1. 点击输入框下带状态点的终端图标（悬停显示「Linux 虚拟机」），配置公钥和核对指纹。默认密钥：${DEFAULT_KEY}。需要完全访问会话。\n` +
-  `2. /fusion bind 用户名@私网IPv4[:端口] [密钥文件名]  绑定为只读，允许读取该账号能访问的文本。\n` +
-  `3. /fusion check  验证连接；/fusion status  查看授权和最近一次检测。\n` +
-  `4. /fusion enable  允许任意远端命令、写文件、终端和后台服务；/fusion readonly  恢复只读。\n` +
-  `/fusion off  撤销绑定。请勿在对话或命令里输入密码和私钥。`
+  `2. /fusionvm bind 用户名@私网IPv4[:端口] [密钥文件名]  绑定为只读，允许读取该账号能访问的文本。\n` +
+  `3. /fusionvm check  验证连接；/fusionvm status  查看授权和最近一次检测。\n` +
+  `4. /fusionvm enable  允许任意远端命令、写文件、终端和后台服务；/fusionvm readonly  恢复只读。\n` +
+  `/fusionvm off  撤销绑定。请勿在对话或命令里输入密码和私钥。`
 
 function checkTerminal(args) {
   if (args.action !== 'open' && args.cwd !== undefined) throw new Error('只有 open 接受 cwd。')
@@ -89,12 +89,12 @@ class Binding {
       } catch (error) {
         const revoked = this.enabled || !!this.terminal
         await this.invalidate()
-        if (revoked) throw new Error(`${error.message} 已恢复只读并关闭 SSH 终端，已尝试停止托管服务。修复后请 /fusion check，按需 /fusion enable。`)
+        if (revoked) throw new Error(`${error.message} 已恢复只读并关闭 SSH 终端，已尝试停止托管服务。修复后请 /fusionvm check，按需 /fusionvm enable。`)
         throw error
       }
     }
     if (!this.lastProbe) throw new Error('请先调用 vm_connect 验证目标。')
-    if (name !== 'vm_read' && !this.enabled) throw new Error('只读绑定。仅用户可用 /fusion enable 授权远端命令、写入和终端。')
+    if (name !== 'vm_read' && !this.enabled) throw new Error('只读绑定。仅用户可用 /fusionvm enable 授权远端命令、写入和终端。')
     if (name === 'vm_exec') return execute(run, args, signal)
     if (name === 'vm_service') {
       // An existing SSH supervisor remains controllable if a new shell no
@@ -168,7 +168,7 @@ export class FusionBridge {
 
   bind(agent, target, previousProbe = null) {
     this.assertAccess(agent)
-    if (this.#bindings.has(agent)) throw new Error('请先 /fusion off 撤销旧绑定。')
+    if (this.#bindings.has(agent)) throw new Error('请先 /fusionvm off 撤销旧绑定。')
     const binding = new Binding(target, this.launch, current => {
       if (this.#bindings.get(agent) === current) return this.onLoss?.(agent, current)
     })
@@ -185,7 +185,7 @@ export class FusionBridge {
     const binding = this.#bindings.get(agent)
     if (name === 'vm_status' && !binding) return { bound: false, hint: '需要虚拟机时请调用 vm_request 并等待用户连接，不要擅自改到本机执行。' }
     try { this.assertAccess(agent) } catch (error) { await this.unbind(agent); throw error }
-    if (!binding) throw new Error('当前会话尚未绑定。请由用户输入 /fusion bind 用户名@私网IPv4。')
+    if (!binding) throw new Error('当前会话尚未绑定。请由用户输入 /fusionvm bind 用户名@私网IPv4。')
     if (name === 'vm_status') return binding.status()
     return binding.invoke(name, args, signal)
   }
@@ -206,23 +206,23 @@ export class FusionBridge {
         const terminal = { running: '运行中', closed: '未打开', closing: '关闭中', exited: '已退出' }[s.terminal]
         const checked = s.lastProbe && new Date(s.lastProbe.checkedAt).toLocaleString('zh-CN', { timeZoneName: 'short' })
         return ok(`${s.target} · ${s.mode === 'enabled' ? '可执行与写入' : '只读'} · 终端${terminal}\n` +
-          (checked ? `上次验证成功：${checked}（非实时）。` : '尚未验证成功，请输入 /fusion check。'))
+          (checked ? `上次验证成功：${checked}（非实时）。` : '尚未验证成功，请输入 /fusionvm check。'))
       }
       this.assertAccess(agent)
       if (action === 'bind') {
         if (args.length < 1 || args.length > 2) throw new Error(usage)
         const target = parseTarget(...args)
         this.bind(agent, target)
-        return ok(`只读绑定：${target.label}，仅限本会话。尚未连接。请用 /fusion check 验证。验证后 Agent 可读取该账号有权限访问的文本，结果进入对话。`)
+        return ok(`只读绑定：${target.label}，仅限本会话。尚未连接。请用 /fusionvm check 验证。验证后 Agent 可读取该账号有权限访问的文本，结果进入对话。`)
       }
       if (action === 'check') {
         const value = await this.tool('vm_connect', {}, { agent, signal })
         return ok(`连接成功：${value.target} · ${value.os} ${value.arch}。${value.python3 ? '已找到 python3。' : '未找到 python3，文件工具和后台服务暂不可用。'}\n` +
-          (this.#bindings.get(agent)?.enabled ? '已允许远端执行与写入。' : '当前只读。需要执行命令或写入时，由你输入 /fusion enable。'))
+          (this.#bindings.get(agent)?.enabled ? '已允许远端执行与写入。' : '当前只读。需要执行命令或写入时，由你输入 /fusionvm enable。'))
       }
       if (!['enable', 'readonly'].includes(action)) throw new Error(usage)
       const binding = this.#bindings.get(agent)
-      if (!binding) throw new Error('请先 /fusion bind 绑定虚拟机。')
+      if (!binding) throw new Error('请先 /fusionvm bind 绑定虚拟机。')
       if (action === 'readonly') {
         // Replace synchronously: an overlapping `off` must never be undone by
         // a continuation after the old SSH child has finally exited.
@@ -231,9 +231,9 @@ export class FusionBridge {
         await stopping
         return ok('已恢复只读并关闭 SSH 终端，已尝试停止托管服务。远端任务可能仍在运行。')
       }
-      if (!binding.lastProbe || binding.active) throw new Error('请先完成 /fusion check，再开启执行权限。')
+      if (!binding.lastProbe || binding.active) throw new Error('请先完成 /fusionvm check，再开启执行权限。')
       binding.enabled = true
-      return ok(`已允许当前会话以 ${binding.target.label} 身份执行任意命令、写文件、操作终端和后台服务。/fusion readonly 降为只读；/fusion off 撤销。`)
+      return ok(`已允许当前会话以 ${binding.target.label} 身份执行任意命令、写文件、操作终端和后台服务。/fusionvm readonly 降为只读；/fusionvm off 撤销。`)
     } catch (error) { return { kind: 'error', text: error.message } }
   }
 }

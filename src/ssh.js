@@ -12,7 +12,7 @@ const helper = readFileSync(new URL('./files.py', import.meta.url), 'utf8')
 // ProxyCommand, arbitrary option strings or agent-supplied hostnames.
 export function parseTarget(address, key = DEFAULT_KEY) {
   const match = /^([a-z_][a-z0-9_-]{0,31})@([0-9.]+)(?::([0-9]{1,5}))?$/i.exec(address)
-  if (!match || !isIPv4(match[2])) throw new Error('格式：/fusion bind 用户名@私网IPv4[:端口] [密钥文件名]')
+  if (!match || !isIPv4(match[2])) throw new Error('格式：/fusionvm bind 用户名@私网IPv4[:端口] [密钥文件名]')
   const [, user, host, rawPort] = match
   const [a, b] = host.split('.').map(Number)
   if (!(host === '127.0.0.1' || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) {
@@ -78,7 +78,7 @@ function classifySSHError(stderr) {
   }
   if (/connection refused/i.test(stderr)) return new Error('连接被拒绝。请检查端口和融合开发引擎内的 sshd。')
   if (/timed out|no route|unreachable/i.test(stderr)) return new Error('无法到达虚拟机。请检查虚拟机是否运行、IP 是否变化及网络模式。')
-  return new Error('SSH 连接失败或远端返回 255。请用 /fusion check 检查连接；不要盲目重试写操作。')
+  return new Error('SSH 连接失败或远端返回 255。请用 /fusionvm check 检查连接；不要盲目重试写操作。')
 }
 
 export function terminate(child) {

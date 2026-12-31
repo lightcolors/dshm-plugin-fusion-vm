@@ -10,6 +10,28 @@ function between(start, end) {
   return client.slice(from, to)
 }
 
+test('两个独立入口共用按钮、选择框和进度控件，不依赖另一入口挂载', () => {
+  for (const tag of ['button', 'select', 'progress']) {
+    assert.equal(client.split(`h('${tag}',`).length - 1, 1, tag)
+  }
+  assert.match(client, /const styles = controlStyles \+/)
+  assert.match(client, /const automationStyles = controlStyles \+/)
+  assert.match(client, /selectField\(t\('chooseKey'\), draft.key \|\| status.defaultKey, busy/)
+  assert.match(client, /type: 'button', onClick, disabled/)
+  assert.match(client, /busy \|\| moved, \{ type: 'submit' \}/)
+})
+
+test('指纹核对和自动授权保留显式选择，切换选择不会提交或默认授权第一份档案', () => {
+  const pair = between('function Pair(', 'function accessState(')
+  assert.match(pair, /checkbox\(t\('checked'\), checked, setChecked, busy\)/)
+  assert.match(pair, /act\('trust', \{ fingerprint \}\).*busy \|\| !checked/)
+  const selector = between("selectField(t('autoProfile')", "note(t('autoEmpty'))")
+  assert.match(selector, /saved.selected \|\| choice, busy \|\| active/)
+  assert.match(selector, /\['', t\('autoChoose'\)\]/)
+  assert.doesNotMatch(selector, /sync\(|profiles\[0\]/)
+  assert.match(client, /button\(t\('autoEnable'\).*if \(profile\) void sync\(profile\).*fv-grant.*busy \|\| !profile/)
+})
+
 // Run only the independent RPC loop, with a deterministic clock and deferred
 // transport. No plugin factory, UI component, browser or real connection runs.
 function watcher(t, after = '') {

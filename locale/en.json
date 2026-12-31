@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Fusion Linux VM",
-    "description": "Use a Linux VM in full-access primary sessions. Connect and grant access manually by default, or enable on-demand access to one paired profile on the plugin details page. Execution access allows commands, writes, terminals and background services. Manage connections from the terminal icon below the composer without switching Bash. Type /fusion for commands."
+    "description": "Use a Linux VM in full-access primary sessions. Connect and grant access manually by default, or enable on-demand access to one paired profile on the plugin details page. Execution access allows commands, writes, terminals and background services. Manage connections from the terminal icon below the composer without switching Bash. Type /fusionvm for commands."
   }
 }

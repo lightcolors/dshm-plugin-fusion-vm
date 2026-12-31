@@ -33,7 +33,7 @@ def build():
     assert icon.stat().st_size <= 256 * 1024 and ET.parse(icon).getroot().tag.endswith('}svg')
     for lang in ('zh', 'en'):
         meta = json.loads((BASE / 'locale' / (lang + '.json')).read_bytes())['meta']
-        assert meta['title'] and '/fusion' in meta['description']
+        assert meta['title'] and '/fusionvm' in meta['description'].split()
     output = BASE / 'dist' / f"{package_name.split('/')[-1]}-{MANIFEST['version']}.tgz"
     output.parent.mkdir(exist_ok=True)
     buf = io.BytesIO()

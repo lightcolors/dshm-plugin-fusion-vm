@@ -905,9 +905,9 @@ test('DSH Cordis: host channel, command, owner RPC and tool share one instance a
       assert.equal(data.rpcId, rpcId)
       return data.result
     }
-    const invoke = line => ctx.commands.find(agent, 'fusion').handler({ ...parseCommand(line), agent, signal: signal() })
+    const invoke = line => ctx.commands.find(agent, 'fusionvm').handler({ ...parseCommand(line), agent, signal: signal() })
     assert.equal((await rpc({}, 'automation')).value.selected, '')
-    assert.equal((await invoke('/fusion bind dev@192.168.56.20:2222')).kind, 'success')
+    assert.equal((await invoke('/fusionvm bind dev@192.168.56.20:2222')).kind, 'success')
     const result = await rpc({ sessionId: 'session', action: 'overview' })
     assert.equal(result.ok, true, result.error?.message); assert.equal(result.value.profile.address, profile.address)
     assert.equal((await rpc({ sessionId: 'session', action: 'off', token: result.value.token })).ok, true)
@@ -921,7 +921,7 @@ test('DSH Cordis: host channel, command, owner RPC and tool share one instance a
     assert.equal(prompt.mode, 'read')
     const declined = await rpc({ sessionId: 'session', id: prompt.id }, 'decline')
     assert.equal(declined.value.cancelled, true); assert.equal((await pending).outcome, 'declined')
-    assert.equal((await invoke('/fusion bind dev@192.168.56.20:2222')).kind, 'success')
+    assert.equal((await invoke('/fusionvm bind dev@192.168.56.20:2222')).kind, 'success')
     ctx.emit('session/event', agent.session, { type: 'sandbox/mode', data: { mode: 'workspace-write' } })
     assert.equal((await rpc({ sessionId: 'session', action: 'status' })).value.bound, false)
   } finally { await ctx.fiber.dispose() }
@@ -931,8 +931,10 @@ test('DSH Cordis: host channel, command, owner RPC and tool share one instance a
 test('browser bundle uses only host React, matched RPC, complete translations and theme token colors', async () => {
   const read = name => readFile(new URL('../' + name, import.meta.url), 'utf8')
   const host = JSON.parse(await read('package.json')), client = await read('client.js')
-  assert.equal(host.version, '0.4.1'); assert.equal(host.exports['./client'], './client.js')
+  assert.equal(host.version, '0.5.0'); assert.equal(host.exports['./client'], './client.js')
   assert.ok(client.includes(`id: '${host.name}'`)); assert.ok(client.includes(`const channel = '${channel}'`))
+  assert.ok(client.includes("if (name === 'fusionvm')"))
+  assert.ok(client.includes("field('host', 'host', '172.16.105.2',"))
   assert.deepEqual(Array.from(client.matchAll(/require\('([^']+)'\)/g), match => match[1]), ['react'])
   assert.match(client, /conversation\.composer\.dock/); assert.match(client, /useDocumentPortal\(\)/)
   assert.ok(client.includes(`name: configSlot, key: '${host.name}'`))
@@ -945,6 +947,11 @@ test('browser bundle uses only host React, matched RPC, complete translations an
   assert.doesNotMatch(client, /innerHTML|dangerouslySetInnerHTML|\.appendChild|remote\.commands|localStorage|#[a-f\d]{3,8}\b|\brgba?\(/i)
   const keys = lang => new Set([...client.split(`const ${lang} = {`)[1].split('\n    }')[0].matchAll(/(?:^|,|\n)\s*(\w+): '/g)].map(m => m[1]))
   assert.deepEqual(keys('en'), keys('zh')); assert.ok(keys('zh').size >= 65)
+  for (const lang of ['zh', 'en']) {
+    const { meta } = JSON.parse(await read(`locale/${lang}.json`))
+    const labels = client.split(`const ${lang} = {`)[1].split('\n    }')[0]
+    assert.equal(labels.match(/panelTitle: '([^']+)'/)?.[1], meta.title)
+  }
   for (const match of client.matchAll(/\bt\('([\w]+)'\)/g)) assert.ok(keys('zh').has(match[1]), `missing ${match[1]}`)
 })
 
@@ -953,6 +960,17 @@ async function draftHelpers() {
   const source = client.slice(client.indexOf('const formOf ='), client.indexOf('function Confirm('))
   return runInNewContext(`${source}\n;({ formOf, draftProfile, resumeDraft })`, {}, { timeout: 500 })
 }
+
+test('新建连接 IP 留空、端口默认 22，支持填写本机转发地址，编辑时保留已有地址', async () => {
+  const { formOf, draftProfile } = await draftHelpers()
+  for (const draft of [formOf(), formOf(null)]) {
+    assert.equal(draft.host, '')
+    assert.equal(draft.port, '22')
+    assert.equal(draft.user, '')
+    assert.equal(draftProfile({ ...draft, user: 'dev', host: '127.0.0.1' }, {}).address, 'dev@127.0.0.1:22')
+  }
+  assert.equal(draftProfile(formOf(profile), {}).address, profile.address)
+})
 
 test('未命名档案编辑时沿用地址，更新地址不残留旧标题或改动自定义名称', async t => {
   const { run, view } = fixture(t), { formOf, draftProfile } = await draftHelpers()

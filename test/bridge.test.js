@@ -85,6 +85,19 @@ function setup() {
   return { agent, bridge, cmd, call, bind, calls, state }
 }
 
+test('帮助和绑定提示使用 /fusionvm，绑定默认 SSH 端口不触发连接', async () => {
+  const { cmd, calls } = setup()
+  const help = await cmd('')
+  assert.equal(help.kind, 'success')
+  for (const action of ['bind', 'check', 'status', 'enable', 'readonly', 'off']) {
+    assert.ok(help.text.includes(`/fusionvm ${action}`))
+  }
+  assert.match((await cmd('bind invalid')).text, /\/fusionvm bind/)
+  assert.match((await cmd('bind dev@172.16.105.2')).text, /dev@172\.16\.105\.2:22.*\/fusionvm check/)
+  assert.equal(calls.length, 0)
+  await cmd('off')
+})
+
 test('只允许固定的私网地址、端口和私钥文件名', () => {
   assert.equal(parseTarget('dev@127.0.0.1').port, 22)
   assert.equal(parseTarget('dev@172.31.9.1', 'id_ed25519').key, 'id_ed25519')
@@ -241,9 +254,10 @@ test('本机 DSH ToolsService + CommandRuntime：注册、校验、执行与撤�
   ctx.provide('agents', { get: id => id === agent.id ? agent : undefined })
   try {
     apply(ctx)
-    const command = ctx.commands.find(agent, 'fusion')
+    assert.ok(!ctx.commands.find(agent, 'fusion'))
+    const command = ctx.commands.find(agent, 'fusionvm')
     const invoke = line => command.handler({ ...parseCommand(line), agent, signal: freshSignal() })
-    assert.equal((await invoke('/fusion bind dev@10.0.0.2')).kind, 'success')
+    assert.equal((await invoke('/fusionvm bind dev@10.0.0.2')).kind, 'success')
     for (const name of ['vm_status', 'vm_connect', 'vm_exec', 'vm_read', 'vm_write', 'vm_terminal', 'vm_profiles', 'vm_request', 'vm_service']) {
       const tool = ctx.tools.getRegistration(name)
       assertObjectJsonSchema(tool.parameters)
@@ -253,7 +267,7 @@ test('本机 DSH ToolsService + CommandRuntime：注册、校验、执行与撤�
     const result = await status.execute({ request: 'none' }, { agent, signal: freshSignal() })
     assert.equal(result.mode, 'readonly')
     assert.deepEqual(validateJsonSchemaValue(status.output.schema, result), [])
-    assert.equal((await invoke('/fusion off')).kind, 'success')
+    assert.equal((await invoke('/fusionvm off')).kind, 'success')
     assert.equal((await status.execute({ request: 'none' }, { agent, signal: freshSignal() })).bound, false)
   } finally { await ctx.fiber.dispose() }
 })

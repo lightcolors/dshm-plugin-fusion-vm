@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const namespace = 'fusion-vm'
     const hostCheck = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
     const zh = {
+      panelTitle: '融合开发引擎 · Linux 虚拟机',
       title: 'Linux 虚拟机', session: '当前会话', close: '关闭', refresh: '刷新状态', loading: '正在读取连接信息…',
       offline: '管理服务未连接，请确认 DSHM 已重启，然后重试。', failed: '操作失败，请检查连接后重试。',
       waitRead: '助手正在等待你连接虚拟机', waitExecute: '助手正在等待你授权执行', reason: '请求原因：',
@@ -24,7 +25,7 @@ window.__ModuleLoader__.load({
       edit: '编辑', editProfile: '编辑连接', chooseProfile: '请选择要连接的虚拟机。', reviewMapping: '这个连接使用了其他工作区，请点「编辑」确认目录。',
       missingProfile: '这份连接档案已不存在。请重新选择或新建连接。',
       host: '虚拟机 IP', port: '端口', user: 'Linux 用户名', userHint: '登录虚拟机的账号', addressNeeded: '请填写 Linux 用户名、私网 IPv4 地址和端口。',
-      intro: '填写融合开发引擎中显示的私网地址和 Linux 账号。无需在这里输入密码。',
+      intro: '直连时，在虚拟机里运行 hostname -I 核对 IP。已配置 SSH 的 localhost 转发时，填 127.0.0.1。端口与虚拟机 SSH 一致（默认 22）。无需输入密码。',
       options: '密钥与工作区映射', key: 'SSH 密钥文件名', keyHelp: '默认使用 DSHM 专用密钥；也可填写已有的 Ed25519 文件名，不含路径或 .pub。',
       chooseKey: '选择已有密钥', keyDefault: '默认专用密钥', noKeys: '未找到可用的 Ed25519 密钥对。连接时可生成专用密钥。',
       paths: 'Linux 工作目录（可选）', pathsHint: '留空使用 Linux 用户主目录', current: '本机工作区',
@@ -79,6 +80,7 @@ window.__ModuleLoader__.load({
       autoEnable: '验证并开启', autoDisable: '关闭自动授权', autoCheck: '正在验证 SSH 连接…',
     }
     const en = {
+      panelTitle: 'Fusion Linux VM',
       title: 'Linux VM', session: 'This session', close: 'Close', refresh: 'Refresh status', loading: 'Loading connection…',
       offline: 'Management service unavailable. Restart DSHM and try again.', failed: 'Operation failed. Check the connection and retry.',
       waitRead: 'The agent is waiting for a VM connection', waitExecute: 'The agent is waiting for command access', reason: 'Reason: ',
@@ -95,7 +97,7 @@ window.__ModuleLoader__.load({
       edit: 'Edit', editProfile: 'Edit connection', chooseProfile: 'Choose a VM to connect to.', reviewMapping: 'This connection uses another workspace. Choose Edit to review its folders.',
       missingProfile: 'This profile no longer exists. Select another connection or create a new one.',
       host: 'VM IP', port: 'Port', user: 'Linux username', userHint: 'VM login account', addressNeeded: 'Enter a Linux username, private IPv4 address and port.',
-      intro: 'Enter the private IP and Linux account shown by the Fusion Development Engine. Do not enter a password here.',
+      intro: 'Run hostname -I in the VM to check its IP. For localhost SSH forwarding, use 127.0.0.1 instead. Use the VM’s SSH port (default 22). No password is needed here.',
       options: 'SSH key and workspace mapping', key: 'SSH key filename', keyHelp: 'Use the dedicated DSHM key or the name of an existing Ed25519 key. No path or .pub suffix.',
       chooseKey: 'Choose existing key', keyDefault: 'Default dedicated key', noKeys: 'No eligible Ed25519 pair found. You can generate a dedicated key when connecting.',
       paths: 'Linux working directory (optional)', pathsHint: 'Defaults to the Linux home directory', current: 'Local workspace',
@@ -149,27 +151,89 @@ window.__ModuleLoader__.load({
       autoUnknown: 'No confirmation received. Check the current status before trying again.',
       autoEnable: 'Verify and enable', autoDisable: 'Turn off automatic access', autoCheck: 'Verifying SSH connection…',
     }
-    const styles = `
-.fvm-dialog{font:inherit;color:var(--dsw-alias-label-primary);--fv-ink:var(--dsw-alias-label-primary);--fv-muted:var(--dsw-alias-label-secondary);--fv-paper:var(--dsw-alias-bg-layer-1);--fv-soft:color-mix(in srgb,var(--fv-ink) 4%,var(--fv-paper));--fv-edge:var(--dsw-alias-border-l2)}
-.fvm-trigger{display:inline-flex;align-items:center;justify-content:center;gap:3px;flex:none;box-sizing:border-box;width:32px;height:24px;background:none;border:0;padding:0;cursor:pointer;border-radius:6px;color:var(--dsw-alias-label-tertiary,inherit)}
-.fvm-trigger:hover,.fvm-dialog button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.fvm-dot{display:inline-block;flex:none;width:7px;height:7px;background:var(--dsw-alias-state-idle-primary);border-radius:50%}
-.fvm-dot[data-phase=verified]{background:var(--dsw-alias-state-success-primary)}
-.fvm-dot[data-phase=waiting],.fvm-dot[data-phase=unverified]{background:var(--dsw-alias-state-warn-primary)}
-.fvm-dot[data-phase=verifying]{background:var(--dsw-alias-brand-primary)}
-.fvm-dot[data-phase=blocked],.fvm-dot[data-phase=checkFailed],.fvm-dot[data-phase=unavailable]{background:var(--dsw-alias-state-error-primary)}
-.fvm-dialog{box-sizing:border-box;padding:0;margin:auto;width:min(520px,calc(100vw - 28px));max-width:100%;max-height:min(88dvh,850px);background:var(--fv-paper);border:1px solid var(--fv-edge);border-radius:18px;overflow:hidden;font-size:14px;line-height:1.5;text-align:start;overscroll-behavior:contain;box-shadow:0 16px 56px color-mix(in srgb,var(--fv-ink) 9%,transparent)}
+    // DSH 0.4 plugin UI: adapt the primitives locally, not via private Client
+    // imports. Either slot can mount alone, including in a different document.
+    const controlStyles = `
+:is(.fvm-dialog,.fvm-policy){
+  --fv-ink:var(--dsw-alias-label-primary);--fv-muted:var(--dsw-alias-label-secondary);
+  --fv-paper:var(--dsw-alias-bg-layer-1);--fv-edge:var(--dsw-alias-border-l2);
+  --fv-soft:var(--dsw-alias-interactive-bg-hover,var(--fv-paper));
+  font:inherit;font-size:14px;line-height:22px;color:var(--fv-ink);overflow-wrap:anywhere
+}
+:is(.fvm-dialog,.fvm-policy) *{box-sizing:border-box;min-width:0}
+.fvm-button{
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  min-height:36px;max-width:100%;padding:0 14px;border:none;border-radius:12px;cursor:pointer;
+  font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);background:transparent;
+  white-space:normal;overflow-wrap:anywhere
+}
+.fvm-button:disabled{cursor:not-allowed;opacity:.4}
+.fvm-button.fv-outline{border:.5px solid transparent;box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l3,var(--fv-edge))}
+.fvm-button.fv-primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base))}
+.fvm-button.fv-ghost,.fvm-button.fv-icon{min-height:28px;padding:0 10px;border-radius:8px;font-size:12px;line-height:18px}
+.fvm-button.fv-icon{flex:none;width:28px;padding:0;color:var(--fv-muted)}
+.fvm-button.fv-danger{color:var(--dsw-alias-state-error-primary)}
+.fvm-button.fv-grant{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 78%,var(--fv-ink))}
+@media(hover:hover){
+  .fvm-button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2))}
+  .fvm-button.fv-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,var(--fv-soft))}
+  .fvm-button.fv-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--fv-ink))}
+  .fvm-button.fv-grant:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 68%,var(--fv-ink))}
+}
+.fvm-button:not(.fv-primary):active:not(:disabled){background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-bg-layer-2))}
+.fvm-field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:var(--fv-ink)}
+.fvm-input,.fvm-config{width:100%;border:.5px solid var(--dsw-alias-border-l4,var(--fv-edge));border-radius:12px;background:var(--fv-paper);color:var(--fv-ink);font:inherit;font-size:14px;line-height:22px;font-weight:400}
+.fvm-input{height:32px;padding:0 8px}
+.fvm-input::placeholder{color:var(--dsw-alias-label-tertiary,var(--fv-muted))}
+.fvm-config{padding:6px 12px;background:var(--dsw-alias-bg-layer-3,var(--fv-paper));text-overflow:ellipsis}
+select.fvm-config{cursor:pointer}
+:is(.fvm-config,.fvm-input):focus{border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
+.fvm-checkbox{display:inline-flex;align-items:center;gap:8px;font-size:14px;line-height:20px;cursor:pointer}
+.fvm-checkbox>span{position:relative;display:inline-flex;flex:none}
+.fvm-checkbox input,.fvm-radio{appearance:none;flex:none;width:16px;height:16px;margin:0;cursor:inherit;border:.5px solid var(--dsw-alias-border-l4,var(--fv-edge));border-radius:4px;background:var(--fv-paper)}
+.fvm-checkbox input:checked{background:var(--dsw-alias-button-primary-fill,var(--fv-ink));border-color:transparent}
+.fvm-checkbox svg{position:absolute;inset:0;margin:auto;visibility:hidden;pointer-events:none;color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base))}
+.fvm-checkbox input:checked+svg{visibility:visible}
+.fvm-radio{border-radius:50%}
+.fvm-radio:checked{border:5px solid var(--dsw-alias-button-primary-fill,var(--fv-ink))}
+.fvm-checkbox:has(:disabled),.fv-card:has(.fvm-radio:disabled),.fvm-input:disabled,.fvm-config:disabled{opacity:.5;cursor:not-allowed}
+:is(.fvm-dialog,.fvm-policy) .fv-pill{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 8px;border-radius:999px;font-size:12px;line-height:18px;color:var(--fv-muted);background:var(--dsw-alias-bg-layer-2)}
+.fvm-progress{flex:none;width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}
+.fvm-trigger:focus-visible,:is(.fvm-dialog,.fvm-policy) :is(button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary));outline-offset:2px}
+@media(pointer:coarse){
+  .fvm-input,.fvm-config{font-size:16px;height:auto;min-height:40px}
+  .fvm-button:not(.fvm-trigger),.fvm-checkbox{min-height:40px}
+  .fvm-button.fv-icon{width:40px}
+}
+@media(forced-colors:active){
+  .fvm-checkbox input,.fvm-radio{appearance:auto;border:revert}
+  .fvm-checkbox input:checked+svg{visibility:hidden}
+  .fvm-button{border:1px solid currentColor}
+}
+`
+    const styles = controlStyles + `
+.fvm-button.fvm-trigger{flex:none;gap:2px;width:32px;min-height:24px;padding:0;border-radius:8px;color:var(--dsw-alias-label-tertiary,inherit)}
+@media(pointer:coarse){.fvm-button.fvm-trigger{width:40px;min-height:32px}}
+.fvm-dot{display:inline-block;position:relative;flex:none;width:10px;height:10px;color:var(--dsw-alias-state-idle-primary)}
+.fvm-dot::after{content:'';position:absolute;inset:20%;border-radius:50%;background:currentColor}
+.fvm-dot[data-phase=verified]{color:var(--dsw-alias-state-success-primary)}
+.fvm-dot[data-phase=waiting],.fvm-dot[data-phase=unverified]{color:var(--dsw-alias-state-warn-primary)}
+.fvm-dot[data-phase=verifying]{color:var(--dsw-alias-brand-primary)}
+.fvm-dot[data-phase=verifying]::after{inset:0;border:1.5px solid currentColor;border-inline-end-color:transparent;background:none;animation:fvm-spin 1.5s linear infinite}
+@keyframes fvm-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.fvm-dot[data-phase=verifying]::after{animation:none}}
+.fvm-dot[data-phase=blocked],.fvm-dot[data-phase=checkFailed],.fvm-dot[data-phase=unavailable]{color:var(--dsw-alias-state-error-primary)}
+.fvm-dialog{box-sizing:border-box;padding:0;margin:auto;width:min(520px,calc(100vw - 48px));max-width:100%;max-height:min(calc(100dvh - 48px),850px);background:var(--dsw-alias-bg-layer-2);border:0;border-radius:28px;overflow:hidden;text-align:start;overscroll-behavior:contain;box-shadow:0 16px 56px var(--dsw-alias-bg-mask-1,var(--fv-edge))}
 .fvm-dialog[open]{display:flex;flex-direction:column}
-.fvm-dialog::backdrop{background:color-mix(in srgb,var(--dsw-alias-label-primary) 25%,transparent)}
-.fvm-dialog *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+.fvm-dialog::backdrop{background:var(--dsw-alias-bg-mask-1,var(--dsw-alias-border-l2))}
 .fvm-dialog .fv-head,.fvm-dialog .fv-row,.fvm-dialog .fv-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fvm-dialog .fv-head,.fvm-dialog .fv-row{justify-content:space-between}
-.fvm-dialog .fv-head{padding:15px 18px 15px 22px;border-bottom:1px solid var(--fv-edge);flex:none}
+.fvm-dialog .fv-head{padding:22px 24px 12px;flex:none}
 .fvm-dialog .fv-head .fv-controls{gap:3px}
 .fvm-dialog .fv-head .fv-pill{margin-inline-end:6px}
-.fvm-dialog .fv-head h2{display:flex;align-items:center;gap:9px;margin:0;font-size:17px;font-weight:600}
+.fvm-dialog .fv-head h2{display:flex;align-items:center;gap:8px;margin:0;font-size:16px;line-height:24px;font-weight:500}
 .fvm-dialog .fv-body,.fvm-dialog .fv-stack,.fvm-dialog form,.fvm-dialog section{display:flex;flex-direction:column;gap:14px}
-.fvm-dialog .fv-body{padding:18px 22px 22px;overflow:auto;min-height:0;overscroll-behavior:contain}
+.fvm-dialog .fv-body{padding:8px 24px 24px;overflow:auto;min-height:0;overscroll-behavior:contain}
 .fvm-dialog section{gap:10px;background:var(--fv-soft);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px}
 .fvm-dialog .fv-body>form,.fvm-dialog .fv-body>.fv-stack{flex:none}
 .fvm-dialog .fv-request{flex:none;gap:6px;border-color:var(--dsw-alias-brand-primary)}
@@ -177,87 +241,57 @@ window.__ModuleLoader__.load({
 .fvm-dialog .fv-sub,.fvm-dialog p,.fvm-dialog small{font-size:13px;margin:0;color:var(--dsw-alias-label-secondary)}
 .fvm-dialog .fv-grid{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:12px;align-items:end}
 .fvm-dialog .fv-grid.split{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.fvm-dialog label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500}
-.fvm-dialog label.fv-toggle{flex-direction:row;align-items:flex-start;gap:8px;cursor:pointer}
-.fvm-dialog input[type=checkbox]{margin:2px 0 0;width:16px;height:16px;flex:none;accent-color:var(--dsw-alias-brand-primary)}
-.fvm-dialog input:not([type=checkbox]):not([type=radio]),.fvm-dialog select,.fvm-dialog textarea{display:block;width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--fv-edge);background:var(--dsw-alias-bg-base);font:inherit;font-weight:400;font-size:14px;color:inherit;line-height:20px}
-.fvm-dialog input::placeholder{color:var(--fv-muted);opacity:.8}
-.fvm-dialog button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;color:inherit;line-height:18px;padding:8px 12px;border:1px solid var(--fv-edge);border-radius:9px;background:var(--fv-paper)}
-.fvm-dialog button:hover:not(:disabled){background:color-mix(in srgb,var(--fv-ink) 7%,var(--fv-paper))}
-.fvm-dialog button.fv-link{border:none;background:none;color:var(--dsw-alias-brand-primary);padding:6px}
-.fvm-dialog button.fv-icon{border:none;background:none;padding:7px;flex:none;color:var(--dsw-alias-label-secondary)}
-.fvm-dialog button.fv-key{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,var(--dsw-alias-bg-base));font-weight:600}
-.fvm-dialog button.fv-key:hover:not(:disabled){color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,var(--dsw-alias-bg-base))}
-.fvm-dialog button:disabled{cursor:not-allowed;opacity:.5}
-.fvm-dialog .fv-error,.fvm-dialog button.fv-danger{color:var(--dsw-alias-state-error-primary)}
+.fvm-dialog .fv-error{color:var(--dsw-alias-state-error-primary)}
 .fvm-dialog .fv-warn{color:var(--dsw-alias-state-warn-primary)}
 .fvm-dialog .fv-ok{color:var(--dsw-alias-state-success-primary)}
-.fvm-dialog .fv-pill{background:var(--fv-soft);border-radius:99px;padding:3px 9px;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--fv-muted)}
 .fvm-dialog h3{margin:0;font-size:14px;font-weight:600}
 .fvm-dialog .fv-choose{display:flex;flex-direction:column;gap:8px}
 .fvm-dialog .fv-cards{display:flex;flex-direction:column;gap:8px;max-height:clamp(136px,35dvh,252px);overflow:auto;padding:3px;margin:-3px;scroll-padding:4px}
-.fvm-dialog label.fv-card{flex:none;flex-direction:row;align-items:center;gap:12px;padding:13px 14px;cursor:pointer;border-radius:12px;border:1px solid var(--fv-edge);background:var(--fv-paper)}
-.fvm-dialog .fv-card:hover{background:var(--fv-soft)}
-.fvm-dialog .fv-card[data-selected=true]{background:var(--fv-soft);border-color:color-mix(in srgb,var(--fv-ink) 60%,transparent)}
-.fvm-dialog .fv-card:focus-within{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.fvm-dialog .fv-card{display:flex;flex:none;align-items:center;gap:12px;padding:12px;cursor:pointer;border-radius:12px;border:.5px solid var(--fv-edge);background:var(--fv-paper)}
+@media(hover:hover){.fvm-dialog .fv-card:where(:hover:not(:has(:disabled))){background:var(--fv-soft)}}
+.fvm-dialog .fv-card[data-selected=true]{background:var(--dsw-alias-button-ghost-active-fill,var(--fv-soft));border-color:var(--dsw-alias-button-ghost-active-border,var(--fv-muted))}
 .fvm-dialog .fv-card-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:var(--fv-soft);color:var(--fv-muted)}
 .fvm-dialog .fv-card[data-selected=true] .fv-card-icon{background:var(--fv-paper);color:var(--fv-ink);border:1px solid var(--fv-edge)}
 .fvm-dialog .fv-card-copy{flex:1;display:grid;gap:3px;grid-template-columns:minmax(0,1fr)}
 .fvm-dialog .fv-card-copy strong{font-size:14px;font-weight:600;line-height:20px}
 .fvm-dialog .fv-card-copy small{font:12px/18px ui-monospace,monospace;direction:ltr;text-align:left}
-.fvm-dialog .fv-card input[type=radio]{appearance:none;flex:none;width:16px;height:16px;border-radius:50%;border:1px solid var(--fv-muted);background:var(--fv-paper);margin:0;cursor:inherit;outline:none}
-.fvm-dialog .fv-card input[type=radio]:checked{border:5px solid var(--fv-ink)}
 .fvm-dialog .fv-privacy{display:flex;align-items:flex-start;gap:9px;color:var(--fv-muted);padding:2px 0}
 .fvm-dialog .fv-privacy svg{margin-top:2px}
 .fvm-dialog .fv-privacy strong{display:block;font-size:13px;font-weight:600;color:var(--fv-ink);margin-bottom:3px}
 .fvm-dialog .fv-privacy p{font-size:12px;line-height:1.6}
-.fvm-dialog .fv-actions{display:flex;gap:9px;align-items:stretch;flex-wrap:wrap;padding-top:2px}
-.fvm-dialog .fv-actions button{min-height:40px;padding-inline:16px}
-.fvm-dialog .fv-actions .fv-primary{flex:1 1 138px;gap:9px;background:var(--fv-ink);border-color:transparent;color:var(--dsw-alias-bg-base);font-weight:600;font-size:14px}
-.fvm-dialog .fv-actions .fv-primary:hover:not(:disabled){color:var(--dsw-alias-bg-base);background:color-mix(in srgb,var(--fv-ink) 88%,var(--dsw-alias-bg-base))}
+.fvm-dialog .fv-actions{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;padding-top:2px}
+.fvm-dialog .fv-actions .fv-primary{flex:1 1 138px}
 .fvm-dialog .fv-target{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .fvm-dialog .fv-target>div{flex:1 1 220px;display:grid;gap:3px}
 .fvm-dialog .fv-target small{font-size:12px}
 .fvm-dialog .fv-access{padding:16px;gap:12px;border-color:var(--fv-edge)}
 .fvm-dialog .fv-access h3{display:flex;align-items:center;gap:7px}
-.fvm-dialog .fv-access .fv-pill{background:var(--fv-paper);font-weight:600}
 .fvm-dialog .fv-access .fv-pill[data-enabled=true] svg{color:var(--dsw-alias-state-success-primary)}
 .fvm-dialog .fv-access p{line-height:1.6}
 .fvm-dialog .fv-access .fv-grant-help{color:var(--fv-ink);font-weight:500}
 .fvm-dialog .fv-access .fv-actions .fv-primary{flex-basis:174px}
 .fvm-dialog .fv-access .fv-actions button{flex-grow:1}
-@supports (color:light-dark(currentColor,currentColor)){
-  .fvm-dialog .fv-grant{--fv-grant-shade:light-dark(var(--fv-ink),var(--dsw-alias-bg-base));--fv-grant-text:light-dark(var(--dsw-alias-bg-base),var(--fv-ink))}
-}
-.fvm-dialog .fv-access .fv-actions .fv-grant,.fvm-dialog .fv-access .fv-actions .fv-grant:hover:not(:disabled){
-  background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 78%,var(--fv-grant-shade,var(--fv-ink)));
-  color:var(--fv-grant-text,var(--dsw-alias-bg-base))
-}
-.fvm-dialog .fv-access .fv-actions .fv-grant:hover:not(:disabled){filter:brightness(.92)}
 .fvm-dialog .fv-recovery{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fvm-dialog .fv-recovery p{flex:1 1 220px}
-.fvm-dialog .fv-advanced{border-radius:10px;background:var(--fv-soft)}
-.fvm-dialog .fv-advanced>summary{display:flex;align-items:center;gap:8px;padding:11px 12px;list-style:none;margin:0;color:var(--fv-ink)}
+.fvm-dialog .fv-advanced>summary{display:flex;align-items:center;gap:6px;min-height:24px;list-style:none;cursor:pointer;color:var(--fv-muted);font-size:13px;line-height:24px}
+@media(pointer:coarse){.fvm-dialog .fv-advanced>summary{min-height:40px}}
+@media(hover:hover){.fvm-dialog .fv-advanced>summary:hover{color:var(--fv-ink)}}
 .fvm-dialog .fv-advanced>summary::-webkit-details-marker{display:none}
 .fvm-dialog .fv-advanced>summary svg:last-child{margin-inline-start:auto;color:var(--fv-muted)}
 .fvm-dialog .fv-advanced[open]>summary svg:last-child{transform:rotate(180deg)}
-.fvm-dialog .fv-advanced>section{border:none;padding:2px 12px 14px;background:none}
+.fvm-dialog .fv-advanced[open]>summary{margin-bottom:12px}
+.fvm-dialog .fv-advanced>section{border:none;padding:0;background:none}
 .fvm-dialog .fv-service{display:grid;gap:6px;padding:12px 0;border-top:1px solid var(--fv-edge)}
 .fvm-dialog .fv-service .fv-controls{gap:5px}
 .fvm-dialog .fv-service small{font-size:12px}
 .fvm-dialog .fv-service pre{margin:0;max-height:min(28dvh,240px);padding:10px;background:var(--dsw-alias-bg-base);border-radius:8px;overflow:auto;white-space:pre-wrap;user-select:text;font:12px/1.5 ui-monospace,monospace;direction:ltr;unicode-bidi:isolate}
 .fvm-dialog .fv-paths{display:grid;gap:6px}
 .fvm-dialog .fv-paths code{margin-bottom:3px}
-.fvm-dialog summary{cursor:pointer;color:var(--dsw-alias-label-secondary);font-weight:500;font-size:13px}
-.fvm-dialog details[open] summary{margin-bottom:12px}
 .fvm-dialog code,.fvm-dialog textarea{font:13px/1.5 ui-monospace,monospace;display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;direction:ltr;unicode-bidi:isolate}
 .fvm-dialog code{background:var(--dsw-alias-bg-base);border-radius:8px;padding:9px}
 .fvm-dialog textarea{resize:vertical;min-height:100px}
-.fvm-dialog progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}
-.fvm-trigger:focus-visible,.fvm-dialog :is(button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-@media(max-width:480px){.fvm-dialog .fv-grid.split{grid-template-columns:1fr}.fvm-dialog .fv-head,.fvm-dialog .fv-body{padding:14px}.fvm-dialog section{padding:12px}.fvm-dialog button{min-height:38px}.fvm-dialog .fv-head{gap:3px}}
+@media(max-width:480px){.fvm-dialog{width:calc(100vw - 28px);border-radius:20px}.fvm-dialog .fv-grid.split{grid-template-columns:1fr}.fvm-dialog .fv-head,.fvm-dialog .fv-body{padding:14px}.fvm-dialog section{padding:12px}.fvm-dialog .fv-head{gap:3px}}
 @media(max-width:370px){.fvm-dialog .fv-grid{grid-template-columns:1fr}.fvm-dialog .fv-card-icon{display:none}.fvm-dialog .fv-actions .fv-primary{flex-basis:100%}.fvm-dialog .fv-actions button{flex-grow:1}}
-@media(forced-colors:active){.fvm-dialog .fv-card input[type=radio]{appearance:auto;border:revert}}
 `
 
     const icons = {
@@ -282,9 +316,19 @@ window.__ModuleLoader__.load({
     const section = (...children) => h('section', null, ...children)
     const strong = value => h('strong', null, value)
     const button = (text, onClick, cls = '', disabled = false, props = {}) =>
-      h('button', { type: 'button', onClick, disabled, className: cls, ...props }, text)
-    const toggle = (label, checked, set, disabled) => h('label', { className: 'fv-toggle' },
-      h('input', { type: 'checkbox', checked, disabled, onChange: e => set(e.target.checked) }), label)
+      h('button', { type: 'button', onClick, disabled, className: `fvm-button ${cls || 'fv-outline'}`, ...props }, text)
+    const fieldLabel = (label, control) => h('label', { className: 'fvm-field' }, label, control)
+    const textField = (label, props) => fieldLabel(label, h('input', {
+      className: 'fvm-input', autoComplete: 'off', spellCheck: false, autoCapitalize: 'none', ...props,
+    }))
+    const selectField = (label, value, disabled, change, choices) => fieldLabel(label,
+      h('select', { className: 'fvm-config', value, disabled, onChange: e => change(e.target.value) },
+        ...choices.map(([key, text]) => h('option', { key, value: key }, text))))
+    const checkbox = (label, checked, set, disabled) => h('label', { className: 'fvm-checkbox' },
+      h('span', null, h('input', { type: 'checkbox', checked, disabled, onChange: e => set(e.target.checked) }), icon('check', 12)), label)
+    const disclosure = (name, title, badge) => h('summary', null, icon(name, 16), title,
+      badge != null && h('span', { className: 'fv-pill' }, badge), icon('down', 16))
+    const progress = label => h('progress', { className: 'fvm-progress', 'aria-label': label })
     function phaseOf(s, action, online) {
       if (!online) return 'unavailable'
       if (['connect', 'trust', 'generate', 'retry', 'check'].includes(action)) return 'verifying'
@@ -312,7 +356,7 @@ window.__ModuleLoader__.load({
     function Confirm({ t, label, help, children, submit, cancel, busy, danger, submitLabel, blocked }) {
       return h('section', { role: 'group', 'aria-label': label }, strong(label), note(help), children,
         controls(button(t('dismiss'), cancel, '', busy, { autoFocus: true }),
-          button(submitLabel || t('confirm'), submit, danger ? 'fv-danger' : 'fv-key', busy || blocked)))
+          button(submitLabel || t('confirm'), submit, danger ? 'fv-outline fv-danger' : 'fv-primary', busy || blocked)))
     }
 
     const withIcon = (name, text) => h(React.Fragment, null, icon(name, 16), text)
@@ -340,14 +384,14 @@ window.__ModuleLoader__.load({
       }, [id, profiles])
       return h('form', { onSubmit: e => e.preventDefault() },
         h('div', { className: 'fv-choose' },
-          row(h('h3', null, t('profiles')), button(withIcon('plus', t('newProfile')), () => choose(null, id), 'fv-link', busy)),
+          row(h('h3', null, t('profiles')), button(withIcon('plus', t('newProfile')), () => choose(null, id), 'fv-ghost', busy)),
           h('div', { className: 'fv-cards', role: 'radiogroup', 'aria-label': t('profiles') },
             ...profiles.map(p => h('label', { key: p.id, className: 'fv-card', 'data-selected': p.id === id,
               ref: p.id === id ? current : null },
               h('span', { className: 'fv-card-icon' }, icon('server', 20)),
               h('span', { className: 'fv-card-copy' },
                 strong(p.name === p.address ? t('title') : p.name), h('small', null, p.address)),
-              h('input', { type: 'radio', name: 'fvm-profile', value: p.id, checked: p.id === id, disabled: busy,
+              h('input', { className: 'fvm-radio', type: 'radio', name: 'fvm-profile', value: p.id, checked: p.id === id, disabled: busy,
                 onChange: () => choose(p) }))))),
         !selected && note(t('chooseProfile'), 'fv-warn'), moved && note(t('reviewMapping'), 'fv-warn'),
         privacy(t),
@@ -363,15 +407,15 @@ window.__ModuleLoader__.load({
       const [keys, setKeys] = useState(null)
       const old = profiles.find(p => p.id === draft.id)
       if (draft.id && !old) return status.profileError ? button(t('refresh'), () => act('overview'), '', busy)
-        : stack(note(t('missingProfile'), 'fv-warn'), button(t(profiles.length ? 'profiles' : 'fresh'), cancel, 'fv-key', busy))
+        : stack(note(t('missingProfile'), 'fv-warn'), button(t(profiles.length ? 'profiles' : 'fresh'), cancel, 'fv-primary', busy))
       const moved = differentWorkspace(draft, status.workspace)
       const profile = draftProfile(draft, status)
       const dirty = !old || Object.keys(profile).some(k => old[k] !== profile[k])
       const save = draft.remember && dirty && !status.profileError
-      const field = (key, label, hint, extra = {}) => h('label', null, t(label), h('input', {
-        value: draft[key], autoComplete: 'off', spellCheck: false, autoCapitalize: 'none', disabled: busy,
+      const field = (key, label, hint, extra = {}) => textField(t(label), {
+        value: draft[key], disabled: busy,
         placeholder: hint, onChange: e => update({ ...draft, [key]: e.target.value }), ...extra,
-      }))
+      })
       const submit = action => {
         if (!draft.user.trim() || !draft.host.trim() || !/^\d{1,5}$/.test(draft.port)) return error(t('addressNeeded'))
         if (!moved) void act(action, action === 'save' ? { profile } : { profile, save: !!save })
@@ -380,33 +424,31 @@ window.__ModuleLoader__.load({
         submit: () => act('remove', { id: old.id }), cancel: () => setDeleting(false) }, code(old.name === old.address ? old.address : `${old.name} · ${old.address}`))
       return h('form', { onSubmit: e => { e.preventDefault(); submit('connect') } },
         row(h('h3', null, t(old ? 'editProfile' : 'fresh')),
-          old && button(withIcon('trash', t('delete')), () => setDeleting(true), 'fv-link fv-danger', busy)),
+          old && button(withIcon('trash', t('delete')), () => setDeleting(true), 'fv-ghost fv-danger', busy)),
         !draft.id && note(t('intro')),
         h('div', { className: 'fv-grid' },
-          field('host', 'host', '192.168.1.20', { maxLength: 15, inputMode: 'decimal', required: true, dir: 'ltr' }),
+          field('host', 'host', '172.16.105.2', { maxLength: 15, inputMode: 'decimal', required: true, dir: 'ltr' }),
           field('port', 'port', '22', { maxLength: 5, inputMode: 'numeric', required: true, dir: 'ltr' })),
         h('div', { className: 'fv-grid split' },
           field('user', 'user', t('userHint'), { maxLength: 32, required: true, dir: 'ltr' }),
           field('name', 'name', t('useAddress'), { maxLength: 80 })),
         h('details', { className: 'fv-advanced', key: draft.id, ...(moved ? { open: true } : {}) },
-          h('summary', null, icon('settings', 16), t('options'), icon('down', 16)),
+          disclosure('settings', t('options')),
           section(field('key', 'key', status.defaultKey, { maxLength: 96, dir: 'ltr' }), note(t('keyHelp')),
             keys === null ? button(t('chooseKey'), async () => {
               const response = await act('keys'); if (response?.keys) setKeys(response.keys)
-            }, 'fv-link', busy) : keys.length ? h('label', null, t('chooseKey'),
-              h('select', { value: draft.key || status.defaultKey, disabled: busy,
-                onChange: event => update({ ...draft, key: event.target.value }) },
-              ...[...new Set([status.defaultKey, ...keys, draft.key].filter(Boolean))].map(key =>
-                h('option', { key, value: key }, key === status.defaultKey ? `${t('keyDefault')} · ${key}` : key)))) : note(t('noKeys')),
+            }, 'fv-ghost', busy) : keys.length ? selectField(t('chooseKey'), draft.key || status.defaultKey, busy,
+              key => update({ ...draft, key }), [...new Set([status.defaultKey, ...keys, draft.key].filter(Boolean))].map(key =>
+                [key, key === status.defaultKey ? `${t('keyDefault')} · ${key}` : key])) : note(t('noKeys')),
             strong(t('current')), code(status.workspace),
             field('remoteRoot', 'paths', t('pathsHint'), { maxLength: 4096, dir: 'ltr' }), note(t('mappingHelp')))),
         moved && section(note(t('otherPath'), 'fv-warn'), code(`${status.workspace} → ${draft.remoteRoot}`),
-          button(t('useHere'), () => update({ ...draft, localRoot: status.workspace }), 'fv-key', busy)),
-        dirty && !status.profileError && toggle(t('remember'), draft.remember, remember => update({ ...draft, remember }), busy),
+          button(t('useHere'), () => update({ ...draft, localRoot: status.workspace }), 'fv-primary', busy)),
+        dirty && !status.profileError && checkbox(t('remember'), draft.remember, remember => update({ ...draft, remember }), busy),
         old && dirty && note(t('editAccess')),
         privacy(t),
         h('div', { className: 'fv-actions' },
-          profiles.length > 0 && button(t('dismiss'), cancel, 'fv-link', busy),
+          profiles.length > 0 && button(t('dismiss'), cancel, 'fv-ghost', busy),
           dirty && !status.profileError && button(t(draft.id ? 'update' : 'save'), () => submit('save'), '', busy || moved),
           button(primary(t(save ? 'connectSave' : 'connect')), undefined, 'fv-primary', busy || moved, { type: 'submit' })))
     }
@@ -419,29 +461,29 @@ window.__ModuleLoader__.load({
         try { await navigator.clipboard.writeText(text); notify(t('copied')) }
         catch { error(t('copyFail')) }
       }
-      const copyBtn = value => button(t('copy'), () => copy(value), 'fv-link', busy)
-      const retry = () => button(t('retry'), () => act('retry'), 'fv-key', busy || opened)
+      const copyBtn = value => button(t('copy'), () => copy(value), 'fv-ghost', busy)
+      const retry = () => button(t('retry'), () => act('retry'), phase === 'authorize' ? 'fv-outline' : 'fv-primary', busy || opened)
       const main = () => {
         if (phase === 'key') return section(strong(profile.key),
           profile.key === status.defaultKey ? stack(note(t('noKey')),
-            button(t('create'), () => act('generate'), 'fv-key', busy)) : note(t('missingKey'), 'fv-warn'))
+            button(t('create'), () => act('generate'), 'fv-primary', busy)) : note(t('missingKey'), 'fv-warn'))
         if (phase === 'trust') return section(strong(t('trustTitle')), note(t('trustHelp')),
           code(hostCheck), controls(copyBtn(hostCheck)), strong(t('hostKey')), code(fingerprint),
-          toggle(t('checked'), checked, setChecked, busy), note(t('trustScope')),
-          button(t('trust'), () => act('trust', { fingerprint }), 'fv-key', busy || !checked))
+          checkbox(t('checked'), checked, setChecked, busy), note(t('trustScope')),
+          button(t('trust'), () => act('trust', { fingerprint }), 'fv-primary', busy || !checked))
         if (phase === 'authorize') return section(strong(t('authTitle')),
           status.native.authorizing && !opened ? note(t(status.native.exitCode === 0 ? 'authDone' : 'authFailed'),
             status.native.exitCode === 0 ? 'fv-ok' : 'fv-warn') : note(t('authHelp')),
           note(t('password'), 'fv-warn'),
           opened ? row(strong(t(status.native.state === 'unknown' ? 'terminalUnknown' : 'terminalOpen')), button(t('closeTerminal'), () => act('close'), '', busy))
-            : controls(button(t('authorize'), () => act('authorize'), 'fv-key', busy), retry()),
-          !opened && !instructions && button(t('manual'), () => act('instructions'), 'fv-link', busy),
-          instructions && stack(note(t('consoleHelp')), h('textarea', { value: instructions, readOnly: true, 'aria-label': t('manual'),
+            : controls(button(t('authorize'), () => act('authorize'), 'fv-primary', busy), retry()),
+          !opened && !instructions && button(t('manual'), () => act('instructions'), 'fv-ghost', busy),
+          instructions && stack(note(t('consoleHelp')), h('textarea', { className: 'fvm-config', value: instructions, readOnly: true, 'aria-label': t('manual'),
             onFocus: event => event.currentTarget.select(), rows: 5 }), copyBtn(instructions)))
         return section(note(t('retryHelp')), retry())
       }
       return stack(row(strong(profile.address), h('small', null, t('pairing'))), main(),
-        keyFingerprint && h('details', null, h('summary', null, `${t('clientKey')} · ${profile.key}`), code(keyFingerprint)),
+        keyFingerprint && h('details', { className: 'fv-advanced' }, disclosure('shield', `${t('clientKey')} · ${profile.key}`), code(keyFingerprint)),
         button(t('back'), () => act('off'), '', busy))
     }
 
@@ -528,9 +570,9 @@ window.__ModuleLoader__.load({
             help: t(detail.op === 'stop' ? 'stopAsk' : 'restartAsk'), submitLabel: t(detail.op === 'stop' ? 'serviceStop' : 'serviceRestart'),
             busy, blocked: disabled, danger: true,
             cancel: () => select(null), submit: () => run(item, detail.op) })
-            : controls(button(t(logs ? 'refreshLogs' : 'serviceLogs'), () => run(item, 'logs'), 'fv-link', disabled),
-              logs && button(t('hideLogs'), () => select(null), 'fv-link'),
-              canControl(state, 'stop') && button(t('serviceStop'), () => ask('stop'), 'fv-danger', disabled),
+            : controls(button(t(logs ? 'refreshLogs' : 'serviceLogs'), () => run(item, 'logs'), 'fv-ghost', disabled),
+              logs && button(t('hideLogs'), () => select(null), 'fv-ghost'),
+              canControl(state, 'stop') && button(t('serviceStop'), () => ask('stop'), 'fv-outline fv-danger', disabled),
               canControl(state, 'restart') && button(t('serviceRestart'), () => ask('restart'), '', disabled || !ready,
                 { title: ready ? undefined : t(s.lastProbe?.python3 ? 'noMap' : 'noPython') })),
           detail?.kind === 'error' && h('p', { role: 'alert', className: 'fv-error' }, detail.text || t('failed')),
@@ -539,7 +581,7 @@ window.__ModuleLoader__.load({
           logs && h('pre', { tabIndex: 0, 'aria-label': `${t('serviceLogs')} · ${title}` }, detail.text || t('noLogs')))
       }
       return h('details', { className: 'fv-advanced', onToggle: e => { if (!e.currentTarget.open) select(null) } },
-        h('summary', null, icon('server', 16), t('services'), h('span', { className: 'fv-pill' }, s.services.length), icon('down', 16)),
+        disclosure('server', t('services'), s.services.length),
         section(...s.services.map(entry)))
     }
 
@@ -568,7 +610,7 @@ window.__ModuleLoader__.load({
       return stack(
         h('div', { className: 'fv-target' }, h('div', null, strong(s.target),
           probe && h('small', { title: t('recent') }, `${probe.os} · ${probe.arch} · ${t('last')} ${new Date(probe.checkedAt).toLocaleString()}`)),
-          button(t('retry'), () => act('check'), 'fv-link', busy || s.busy)),
+          button(t('retry'), () => act('check'), 'fv-ghost', busy || s.busy)),
         warning && h('div', { className: 'fv-recovery' },
           h('p', { className: 'fv-warn', id: resuming ? resumeId : undefined }, t(warning)), paused && restore),
         probe && !probe.python3 && note(t('noPython'), 'fv-warn'),
@@ -585,8 +627,7 @@ window.__ModuleLoader__.load({
             enabled && ready && button(primary(t('chat')), dismiss, 'fv-primary', busy))),
         serviceAccess(s) && !!s.services?.length && h(Services, { t, status: s, act, busy }),
         h('details', { className: 'fv-advanced', open: advanced, onToggle: e => setAdvanced(e.currentTarget.open) },
-          h('summary', null, icon('settings', 16), t('advanced'),
-            linux && h('span', { className: 'fv-pill' }, t('linuxBash')), icon('down', 16)),
+          disclosure('settings', t('advanced'), linux ? t('linuxBash') : null),
           section(row(strong(t('backend')), h('span', { className: 'fv-pill' }, t(linux ? 'linux' : 'local'))),
             !warning && note(t(linux ? 'linuxHelp' : 'localHelp')),
             !resuming && paths, ready && !s.mapping && note(t('noMap'), 'fv-warn'),
@@ -594,8 +635,8 @@ window.__ModuleLoader__.load({
             linux ? !paused && restore : button(t('route'), () => setAsk('linux'), '', busy || !canRoute))),
         row(s.native.open ? controls(strong(t(s.native.state === 'unknown' ? 'terminalUnknown' : 'terminalOpen')),
           button(t('closeTerminal'), () => act('close'), '', busy))
-          : button(withIcon('vm', t('terminal')), () => act('terminal'), 'fv-link', busy || !ready || s.busy, { title: t('openHelp') }),
-          button(t('disconnect'), () => setAsk('off'), 'fv-link fv-danger', busy)),
+          : button(withIcon('vm', t('terminal')), () => act('terminal'), 'fv-ghost', busy || !ready || s.busy, { title: t('openHelp') }),
+          button(t('disconnect'), () => setAsk('off'), 'fv-ghost fv-danger', busy)),
         !s.native.authorizing && (s.native.state === 'failed' || (s.native.state === 'exited' && s.native.exitCode !== 0)) && note(t('terminalFailed'), 'fv-warn'))
     }
 
@@ -606,21 +647,22 @@ window.__ModuleLoader__.load({
         const read = ready && ended === 'read', granted = ready && ended === 'execute' && status.mode === 'enabled'
         return row(h('p', { role: 'status', className: read || granted ? 'fv-ok' : 'fv-sub' },
           t(read ? 'readReady' : granted ? 'executeReady' : ended === 'expired' ? 'waitExpired' : 'waitEnded')),
-          !(ready && status.mode === 'enabled') && button(t('chat'), dismiss, 'fv-link'))
+          !(ready && status.mode === 'enabled') && button(t('chat'), dismiss, read || ended === 'expired' ? 'fv-primary' : 'fv-ghost'))
       }
       const execute = prompt.mode === 'execute'
       return h('section', { className: 'fv-request', 'aria-live': 'polite' },
-        row(strong(t(execute ? 'waitExecute' : 'waitRead')), button(t('decline'), dismiss, 'fv-danger', cancelling)),
+        row(strong(t(execute ? 'waitExecute' : 'waitRead')), button(t('decline'), dismiss, 'fv-outline fv-danger', cancelling)),
         prompt.reason && h('p', { className: 'fv-reason', tabIndex: 0 }, t('reason'), h('bdi', null, prompt.reason)),
         note(t(execute ? 'requestExecute' : 'requestRead')),
         h('small', null, `${t('waitUntil')} ${new Date(prompt.expiresAt).toLocaleTimeString()} · ${t('declineHelp')}`),
         declineFailed && row(h('p', { role: 'alert', className: 'fv-warn' }, t('declineFailed')),
-          button(t('closeOnly'), hide, 'fv-link')))
+          button(t('closeOnly'), hide, 'fv-ghost')))
     }
 
     function Dialog({ t, children, dismiss, refresh, busy, phase, notice, error, stamp, banner, prompt }) {
       const ref = useRef(null), body = useRef(null), heading = useRef(null)
-      const title = prompt ? `${t('title')} · ${t(prompt.mode === 'execute' ? 'waitExecute' : 'waitRead')}` : t('title')
+      const panelTitle = t('panelTitle')
+      const title = prompt ? `${panelTitle} · ${t(prompt.mode === 'execute' ? 'waitExecute' : 'waitRead')}` : panelTitle
       const closeLabel = t(prompt ? 'declineClose' : 'close')
       useEffect(() => {
         const dialog = ref.current
@@ -632,11 +674,11 @@ window.__ModuleLoader__.load({
       useEffect(() => { body.current.scrollTop = 0 }, [stamp, error, notice, prompt?.id])
       return h('dialog', { ref, className: 'fvm-dialog', 'aria-label': title,
         onCancel: event => { event.preventDefault(); dismiss() }, onKeyDown: e => e.stopPropagation() },
-        h('div', { className: 'fv-head' }, h('h2', { ref: heading, tabIndex: -1 }, icon('vm', 21), t('title')),
+        h('div', { className: 'fv-head' }, h('h2', { ref: heading, tabIndex: -1 }, icon('vm', 21), panelTitle),
           controls(h('span', { className: 'fv-pill' }, dot(phase), t(phase)),
             button(icon('refresh'), refresh, 'fv-icon', busy, { 'aria-label': t('refresh'), title: t('refresh') }),
             button(icon('close'), dismiss, 'fv-icon', false, { 'aria-label': closeLabel, title: closeLabel }))),
-        busy && h('progress', { 'aria-label': t('working') }),
+        busy && progress(t('working')),
         h('div', { className: 'fv-body', ref: body, 'aria-busy': busy },
           banner,
           error && h('div', { role: 'alert', className: 'fv-error' }, error),
@@ -691,7 +733,7 @@ window.__ModuleLoader__.load({
       const handoffs = new Map()
       ctx.inject(['commandUi'], scope => {
         scope.on('command/executed', (id, name) => {
-          if (name === 'fusion') for (const listener of commandListeners) listener(id)
+          if (name === 'fusionvm') for (const listener of commandListeners) listener(id)
         })
       })
       const onLocale = fn => locale.subscribe(fn), language = () => locale.getSnapshot()
@@ -887,17 +929,17 @@ window.__ModuleLoader__.load({
         const common = { t, status, act, busy, error: setError, notify }
         function content() {
           if (!online) return note(t('offline'))
-          if (!status) return busy ? note(t('loading')) : button(t('refresh'), refresh, 'fv-key')
+          if (!status) return busy ? note(t('loading')) : button(t('refresh'), refresh, 'fv-primary')
           if (status.restricted) return stack(note(status.restricted, 'fv-warn'),
-            status.backend === 'linux' && button(t('restore'), () => act('local'), 'fv-key', busy),
+            status.backend === 'linux' && button(t('restore'), () => act('local'), 'fv-primary', busy),
             button(t('refresh'), refresh, '', busy))
           if (status.pending) return h(Pair, { ...common, key: status.token, instructions })
           if (status.bound) return h(Connected, { ...common, dismiss, key: status.token })
-          if (status.backend === 'linux') return stack(note(t('unbound'), 'fv-warn'), button(t('restore'), () => act('local'), 'fv-key', busy))
+          if (status.backend === 'linux') return stack(note(t('unbound'), 'fv-warn'), button(t('restore'), () => act('local'), 'fv-primary', busy))
           if (profiles.length && (!draft || draft.id) && editingFrom === null) {
             return h(Saved, { ...common, profiles, id: draft?.id || '', choose })
           }
-          if (!draft && !status.profileError) return busy ? note(t('loading')) : button(t('refresh'), refresh, 'fv-key')
+          if (!draft && !status.profileError) return busy ? note(t('loading')) : button(t('refresh'), refresh, 'fv-primary')
           const cancel = () => choose(profiles.find(p => p.id === editingFrom) || profiles[0])
           return h(Form, { ...common, profiles, draft: draft || formOf(), update, cancel, key: draft?.id || '' })
         }
@@ -918,26 +960,17 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const automationStyles = `
-.fvm-policy{display:grid;gap:12px;padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;color:var(--dsw-alias-label-primary);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
-.fvm-policy *{box-sizing:border-box;min-width:0}
+    const automationStyles = controlStyles + `
+.fvm-policy{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:16px;border:.5px solid var(--dsw-alias-settings-card-stroke,var(--fv-edge));border-radius:16px;background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2))}
 .fvm-policy .fv-row,.fvm-policy h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fvm-policy h3{margin:0;font-size:15px;font-weight:600}
-.fvm-policy [role=status]{font-size:13px;color:var(--dsw-alias-label-secondary)}
-.fvm-policy [data-on=true]{color:var(--dsw-alias-state-success-primary)}
+.fvm-policy .fv-pill[data-on=true]{color:var(--dsw-alias-state-success-primary)}
 .fvm-policy p,.fvm-policy dl,.fvm-policy dd{margin:0}
 .fvm-policy p,.fvm-policy dt{color:var(--dsw-alias-label-secondary);font-size:13px}
 .fvm-policy .fv-access-note{color:var(--dsw-alias-label-primary)}
 .fvm-policy [role=alert]{color:var(--dsw-alias-state-error-primary)}
-.fvm-policy label{display:grid;gap:6px;font-weight:500}
-.fvm-policy dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:5px 12px;padding:12px;border-radius:8px;background:var(--dsw-alias-bg-layer-2)}
+.fvm-policy dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:5px 12px;padding:12px;border-radius:8px;background:var(--fv-soft)}
 .fvm-policy dd{font-size:13px;user-select:text;white-space:pre-wrap}
-.fvm-policy button,.fvm-policy select{font:inherit;font-size:13px;color:inherit;min-height:34px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);cursor:pointer}
-.fvm-policy select{width:100%;text-overflow:ellipsis}
-.fvm-policy button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
-.fvm-policy button.fv-activate{font-weight:600;border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
-.fvm-policy :is(button,select):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.fvm-policy :disabled{opacity:.55;cursor:not-allowed}
 `
     function createAutomation(ctx) {
       const connection = ctx.get('connection'), locale = ctx.locale, t = locale.bind(namespace)
@@ -993,21 +1026,20 @@ window.__ModuleLoader__.load({
         return h('section', { className: 'fvm-policy', 'aria-label': t('autoTitle'), 'aria-busy': busy },
           h('style', null, automationStyles),
           row(h('h3', null, withIcon('shield', t('autoTitle'))),
-            h('span', { role: 'status', 'data-on': active && !saved?.suspended && !busy },
-              busy ? t(activity) : saved && t(saved.suspended ? 'autoPaused' : active ? 'autoOn' : 'autoOff'))),
+            (busy || saved) && h('span', { role: 'status', className: 'fv-pill', 'data-on': active && !saved?.suspended && !busy },
+              busy ? t(activity) : t(saved.suspended ? 'autoPaused' : active ? 'autoOn' : 'autoOff'))),
+          busy && progress(t(activity)),
           note(t('autoScope')),
-          saved && (saved.profiles.length ? h('label', null, t('autoProfile'),
-            h('select', { value: saved.selected || choice, disabled: busy || active,
-              onChange: e => { choose(e.target.value); setError('') } },
-            h('option', { value: '' }, t('autoChoose')),
-            ...saved.profiles.map(p => h('option', { key: p.id, value: p.id }, p.name === p.address ? p.address : `${p.name} · ${p.address}`))))
+          saved && (saved.profiles.length ? selectField(t('autoProfile'), saved.selected || choice, busy || active,
+            id => { choose(id); setError('') }, [['', t('autoChoose')],
+              ...saved.profiles.map(p => [p.id, p.name === p.address ? p.address : `${p.name} · ${p.address}`])])
             : note(t('autoEmpty'))),
           profile && h('dl', null, field('autoAccount', profile.address), field('key', profile.key),
             field('autoWorkspace', profile.localRoot || t('autoAll')), profile.remoteRoot && field('remoteFolder', profile.remoteRoot)),
           (profile || active) && h('div', { id: info }, note(t('autoAccess'), 'fv-access-note'), note(t('autoRevoke'))),
           error && h('p', { role: 'alert' }, error),
           row(active ? button(t('autoDisable'), () => sync(null), '', busy, { 'aria-describedby': info })
-            : !!saved?.profiles.length && button(t('autoEnable'), () => { if (profile) void sync(profile) }, 'fv-activate', busy || !profile,
+            : !!saved?.profiles.length && button(t('autoEnable'), () => { if (profile) void sync(profile) }, 'fv-primary fv-grant', busy || !profile,
               { 'aria-describedby': profile ? info : undefined }),
             button(t('refresh'), () => sync(), '', busy)))
       }

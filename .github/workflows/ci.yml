@@ -70,4 +70,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$bundle" "$bundle.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Fusion VM $GITHUB_REF_NAME" \
-            --notes "鸿蒙 PC · DSHM 融合开发引擎 Linux 虚拟机插件。请下载 Assets 中的 $bundle，通过 DSHM 本地插件管理器预检并安装。若已启用旧版 @local/dshm-fusion-vm，请先停用旧包并重启。详见 [安装与首次连接](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#安装)。"
+            --notes "鸿蒙 PC · DSHM 融合开发引擎 Linux 虚拟机插件。在 DSHM 中打开「设置 → 插件」，输入 GitHub 仓库地址 https://github.com/$GITHUB_REPOSITORY 并按提示完成安装。详见 [安装与首次连接](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#安装)。"

@@ -73,7 +73,7 @@ export function apply(ctx) {
     scope.connection.rpc.handle(channel, (method, payload, signal, peer) => bridge.rpc(method, payload, signal, peer))
   })
   ctx.effect(() => ctx.commands.register({
-    name: 'fusion', description: '连接融合开发引擎，也可点击输入框下带状态点的终端图标配置 Linux 虚拟机。',
+    name: 'fusionvm', description: '连接融合开发引擎，也可点击输入框下带状态点的终端图标配置 Linux 虚拟机。',
     input: { hint: 'bind 用户名@私网IPv4[:端口] [密钥文件名] | check | status | enable | readonly | off' },
     recordInput: false, handler: invocation => bridge.command(invocation),
   }))

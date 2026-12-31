@@ -1,5 +1,11 @@
 # 更新记录
 
+## v0.5.0
+
+- 聊天命令从 `/fusion` 改为 `/fusionvm`，不再注册旧命令。子命令和 `vm_*` 工具不变。
+- 连接面板标题与插件名称一致。连接面板和按需自动授权设置页统一使用相同的按钮、选择框和进度提示。
+- 新建连接的灰色 IP 示例改为 `172.16.105.2`，端口仍默认 `22`。补充[查询虚拟机 IP 和配置 localhost 转发](README.md#第一次连接)的步骤。
+
 ## [v0.4.1](https://github.com/lightcolors/dshm-plugin-fusion-vm/releases/tag/v0.4.1)
 
 ### 连接与授权
