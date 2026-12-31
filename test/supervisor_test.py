@@ -106,7 +106,12 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(events[-1], {'event': 'exit', 'exitCode': -signal.SIGKILL, 'stopped': True})
 
     def test_control_eof_reaches_child_in_same_group(self):
-        events = self.run_service("trap 'wait; exit 0' TERM; /bin/sleep 5 & printf ready; wait", stop=True)
+        # The first log closes the control pipe. Only the child can announce
+        # readiness, after resetting the parent's TERM trap inherited at fork.
+        events = self.run_service(
+            "trap 'wait; exit 0' TERM; (trap - TERM; printf ready; exec /bin/sleep 5) & wait",
+            stop=True)
+        self.assertEqual(b''.join(base64.b64decode(e['data']) for e in events[1:-1]), b'ready')
         self.assertEqual(events[-1], {'event': 'exit', 'exitCode': 0, 'stopped': True})
 
     def test_broken_protocol_output_still_reaps_group(self):
